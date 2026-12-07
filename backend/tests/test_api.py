@@ -1,0 +1,154 @@
+"""End-to-end API tests: logins, permissions, data isolation and the monthly workflow."""
+import os
+import re
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from app import create_app  # noqa: E402
+from seed import SAMPLE_PASSWORD  # noqa: E402
+
+ADMIN = ("admin@test.local", "Admin@12345")
+
+
+# Tests use a fresh SQLite file by default. To run them against Postgres instead, set
+# TEST_DATABASE_URL to an EMPTY throwaway database (every test drops and recreates its tables).
+TEST_PG = os.environ.get("TEST_DATABASE_URL")
+
+
+def fresh_database(tmp_path):
+    if not TEST_PG:
+        return str(tmp_path / "test.db")
+    import psycopg
+    with psycopg.connect(TEST_PG, autocommit=True) as conn:
+        conn.execute("DROP SCHEMA public CASCADE")
+        conn.execute("CREATE SCHEMA public")
+    return TEST_PG
+
+
+@pytest.fixture()
+def app(tmp_path):
+    return create_app({"DATABASE": fresh_database(tmp_path), "ADMIN_EMAIL": ADMIN[0], "ADMIN_PASSWORD": ADMIN[1],
+                       "LOAD_SAMPLE_ON_FIRST_RUN": True, "TESTING": True})
+
+
+def login(app, email, password):
+    c = app.test_client()
+    page = c.get("/login").get_data(as_text=True)
+    token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    r = c.post("/login", data={"email": email, "password": password, "csrf": token})
+    assert r.status_code == 302, "login failed"
+    c.csrf = re.search(r'name="csrf" content="([^"]+)"', c.get("/").get_data(as_text=True)).group(1)
+    return c
+
+
+def act(c, name, body=None):
+    return c.post(f"/api/action/{name}", json=body or {}, headers={"X-CSRF-Token": c.csrf})
+
+
+def test_login_required(app):
+    c = app.test_client()
+    assert c.get("/").status_code == 302
+    assert c.get("/api/state").status_code == 401
+
+
+def test_wrong_password_rejected(app):
+    c = app.test_client()
+    token = re.search(r'name="csrf" value="([^"]+)"', c.get("/login").get_data(as_text=True)).group(1)
+    r = c.post("/login", data={"email": ADMIN[0], "password": "nope", "csrf": token})
+    assert r.status_code == 200 and "incorrect" in r.get_data(as_text=True)
+
+
+def test_affiliate_sees_only_own_data(app):
+    c = login(app, "rohan.mehta@example.com", SAMPLE_PASSWORD)
+    s = c.get("/api/state").get_json()
+    assert s["me"]["role"] == "affiliate"
+    assert [a["id"] for a in s["affiliates"]] == ["a1"]
+    assert {cl["affiliateId"] for cl in s["clients"]} == {"a1"}
+    assert s["payments"] == [] and s["audit"] == []
+    assert all(k.startswith("a1|") for k in s["calcs"])
+    assert "note" not in s["affiliates"][0]
+
+
+def test_affiliate_cannot_run_admin_actions(app):
+    c = login(app, "rohan.mehta@example.com", SAMPLE_PASSWORD)
+    r = act(c, "statement.approve", {"affiliateId": "a1", "month": "2026-01"})
+    assert r.status_code == 403
+    r = act(c, "affiliate.save", {"id": "a2", "name": "x", "email": "x@y.z", "code": "HACK"})
+    assert r.status_code == 403
+
+
+def test_affiliate_cannot_edit_someone_else(app):
+    c = login(app, "rohan.mehta@example.com", SAMPLE_PASSWORD)
+    r = act(c, "account.update", {"affiliateId": "a2", "name": "Rohan M", "email": "rohan.mehta@example.com"})
+    assert r.status_code == 200
+    s = r.get_json()["state"]
+    assert s["affiliates"][0]["id"] == "a1" and s["affiliates"][0]["name"] == "Rohan M"
+
+
+def test_csrf_required(app):
+    c = login(app, ADMIN[0], ADMIN[1])
+    r = c.post("/api/action/client.toggle", json={"id": "c1"})
+    assert r.status_code == 403
+
+
+def test_admin_add_edit_affiliate_and_new_login_works(app):
+    c = login(app, ADMIN[0], ADMIN[1])
+    r = act(c, "affiliate.save", {"name": "Neha Shah", "email": "neha@example.com", "code": "neha10", "status": "active",
+                                  "joined": "2026-12-01", "password": "Welcome@123", "pan": "ABCDE1234F"})
+    assert r.get_json()["ok"], r.get_json()
+    a = next(x for x in r.get_json()["state"]["affiliates"] if x["email"] == "neha@example.com")
+    assert a["code"] == "NEHA10"
+    r = act(c, "affiliate.save", {**a, "phone": "99999 00000", "acct": ""})
+    assert r.get_json()["ok"]
+    assert "phone" in r.get_json()["state"]["audit"][0]["detail"]
+    # duplicate code blocked
+    r = act(c, "affiliate.save", {**a, "code": "AFF1024"})
+    assert r.status_code == 400 and "already in use" in r.get_json()["error"]
+    # bad PAN blocked
+    r = act(c, "affiliate.save", {**a, "pan": "BAD"})
+    assert r.status_code == 400
+    login(app, "neha@example.com", "Welcome@123")
+
+
+def test_monthly_workflow_payment_approve_payout(app):
+    c = login(app, ADMIN[0], ADMIN[1])
+    s = c.get("/api/state").get_json()
+    last = s["months"][-2]
+    pending = [k for k, v in s["calcs"].items() if k.endswith("|" + last) and v["status"] == "Pending approval"]
+    assert pending
+    # duplicate payment reference blocked
+    r = act(c, "payment.add", {"clientId": "c1", "type": "payment", "date": last + "-20", "ref": "DRZ-INV-2601",
+                               "received": 1000, "gst": 0})
+    assert r.status_code == 400
+    # adjust, approve all, pay
+    r = act(c, "statement.adjust", {"affiliateId": "a2", "month": last, "amount": 500, "reason": "bonus"})
+    assert r.get_json()["ok"]
+    r = act(c, "statement.approveAll", {"month": last})
+    s = r.get_json()["state"]
+    assert s["calcs"]["a2|" + last]["status"] == "Approved"
+    assert s["calcs"]["a2|" + last]["adj"] == 500
+    # approved month is locked
+    r = act(c, "statement.adjust", {"affiliateId": "a2", "month": last, "amount": 1, "reason": "x"})
+    assert r.status_code == 400
+    r = act(c, "payout.create", {"affiliateId": "a2", "date": "2026-12-15", "method": "UPI", "ref": "UTR1", "status": "paid", "tds": 0})
+    assert r.get_json()["ok"], r.get_json()
+    s = r.get_json()["state"]
+    assert s["calcs"]["a2|" + last]["status"] == "Paid"
+    # the open month can't be approved
+    r = act(c, "statement.approve", {"affiliateId": "a1", "month": s["curMonth"]})
+    assert r.status_code == 400
+
+
+def test_apply_creates_pending_affiliate(app):
+    c = app.test_client()
+    token = re.search(r'name="csrf" value="([^"]+)"', c.get("/apply").get_data(as_text=True)).group(1)
+    r = c.post("/apply", data={"name": "New Person", "email": "new@example.com", "password": "Secret@123", "csrf": token})
+    assert r.status_code == 302
+    nc = login(app, "new@example.com", "Secret@123")
+    s = nc.get("/api/state").get_json()
+    assert s["affiliates"][0]["status"] == "pending"
+    r = act(nc, "lead.submit", {"company": "X", "contact": "Y"})
+    assert r.status_code == 400   # pending affiliates can't submit leads yet

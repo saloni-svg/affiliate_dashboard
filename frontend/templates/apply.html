@@ -1,0 +1,17 @@
+{% extends "_auth_layout.html" %}
+{% block title %}Apply · DigitalRyze Partner Portal{% endblock %}
+{% block form %}
+<form method="post">
+  <h2>Apply to become a partner</h2>
+  <p class="mute">The DigitalRyze team reviews applications, usually within 2 business days.</p>
+  {% for m in get_flashed_messages() %}<div class="flash" role="alert">{{ m }}</div>{% endfor %}
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <label class="f">Full name<input type="text" name="name" required maxlength="60" value="{{ form.get('name','') }}"></label>
+  <label class="f">Email<input type="email" name="email" required value="{{ form.get('email','') }}" autocomplete="username"></label>
+  <label class="f">Phone<input type="tel" name="phone" maxlength="20" value="{{ form.get('phone','') }}"></label>
+  <label class="f">How will you refer clients? <span>(optional)</span><textarea name="about" rows="3" maxlength="300">{{ form.get('about','') }}</textarea></label>
+  <label class="f">Choose a password <span>(8+ characters)</span><input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
+  <button class="btn p" style="width:100%">Submit application</button>
+  <p class="alt">Already a partner? <a href="{{ url_for('login') }}">Sign in</a></p>
+</form>
+{% endblock %}

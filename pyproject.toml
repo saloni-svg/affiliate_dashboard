@@ -1,0 +1,18 @@
+# Used by Vercel. Keep the dependencies in step with requirements.txt.
+[project]
+name = "drz-affiliate-portal"
+version = "1.0.0"
+requires-python = ">=3.12"
+dependencies = [
+    "Flask>=3.0,<4",
+    "Werkzeug>=3.0,<4",
+    "psycopg[binary]>=3.1,<4",
+    "tzdata>=2024.1",
+]
+
+# The Flask app object is built in backend/wsgi.py.
+[tool.vercel]
+entrypoint = "backend.wsgi:app"
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests"]

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}DigitalRyze Partner Portal{% endblock %}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="icon" type="image/png" href="{{ url_for('static', filename='img/favicon.png') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<div class="auth">
+  <section class="side">
+    <div class="brand"><img class="brandlogo" src="{{ url_for('static', filename='img/logo-light.png') }}" alt="DigitalRyze"><span class="portal">Partner Portal</span></div>
+    <div>
+      <h1>Earn every month your clients stay with us.</h1>
+      <p>Lifetime recurring commission on the service fees your referred clients pay. One flat rate per month, set by their total.</p>
+    </div>
+    <div class="tiers">
+      <div><span>Up to ₹1L a month</span><b>10%</b></div>
+      <div><span>₹1L – ₹3L</span><b>12.5%</b></div>
+      <div><span>₹3L – ₹5L</span><b>15%</b></div>
+      <div><span>₹5L – ₹10L</span><b>17.5%</b></div>
+      <div><span>Above ₹10L</span><b>20%</b></div>
+    </div>
+  </section>
+  <section class="form">
+    {% block form %}{% endblock %}
+  </section>
+</div>
+</body>
+</html>
