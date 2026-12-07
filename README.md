@@ -5,6 +5,16 @@ Two connected dashboards in one app, sharing one database:
 - **Affiliate portal**: each affiliate signs in and sees only their own clients, monthly statements, payouts, referral link and account details.
 - **Admin console**: the DigitalRyze team manages affiliates, referrals, client payments, commission statements, payouts, reports, the audit log and program settings.
 
+Each has its own address and sign-in page:
+
+| Who | Dashboard | Sign-in page | Share it with |
+|---|---|---|---|
+| Affiliates | `/partner` | `/partner/login` (also has the "Apply" link) | all affiliates and new partners |
+| DigitalRyze team | `/admin` | `/admin/login` | the team only |
+
+Each sign-in page only accepts its own kind of account, and each dashboard sends the other kind back
+to their own. The old `/login` address and the site's home page lead to the partner sign-in.
+
 The server does every calculation and permission check. The browser only displays what the server sends it.
 
 ## Commission rules built in
@@ -45,14 +55,14 @@ pip install -r requirements.txt
 python backend/app.py
 ```
 
-Open **http://127.0.0.1:5000** in your browser.
+Open **http://127.0.0.1:5000/partner/login** (affiliates) or **http://127.0.0.1:5000/admin/login** (team) in your browser.
 
 On the first run the app creates the database at `backend/instance/portal.db`, an admin login and a sample program so every screen has data:
 
 | Who | Email | Password |
 |---|---|---|
-| Admin | `admin@digitalryze.com` | `ChangeMe@123` |
-| Sample affiliate | `rohan.mehta@example.com` (also `priya.nair@…`, `arjun.k@…`, `sneha@growthcircle.example`) | `Partner@123` |
+| Admin (sign in at `/admin/login`) | `admin@digitalryze.com` | `ChangeMe@123` |
+| Sample affiliate (sign in at `/partner/login`) | `rohan.mehta@example.com` (also `priya.nair@…`, `arjun.k@…`, `sneha@growthcircle.example`) | `Partner@123` |
 
 **Change the admin password** in Settings before real use, and clear the sample data with Settings → **Clear all data**.
 
@@ -91,7 +101,7 @@ TEST_DATABASE_URL=postgresql://... python -m pytest -q   # same tests against an
 ```
 drz-affiliate-portal/
 ├── backend/                Python / Flask server
-│   ├── app.py              Flask app: sign-in, sign-out, public "apply" page, main page
+│   ├── app.py              Flask app: /partner and /admin dashboards, their sign-in pages, sign-out, "apply" page
 │   ├── api.py              JSON API: /api/state and every action, with role checks and validation
 │   ├── commission.py       Commission engine (tiers, monthly statements, rounding, payout dates)
 │   ├── services.py         Shared database operations (ledger, approvals, audit log)
@@ -131,6 +141,7 @@ Security built in:
 - Admin-only actions are refused for affiliate logins.
 - Every change is checked against a CSRF token.
 - Rejected affiliates can't sign in.
+- Partners and the team sign in on separate pages; each page refuses the other kind of account.
 - Admins can preview any affiliate's portal using "Preview as".
 
 ## Putting it online (Vercel + Supabase)

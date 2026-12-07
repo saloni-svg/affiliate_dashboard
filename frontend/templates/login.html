@@ -1,14 +1,25 @@
 {% extends "_auth_layout.html" %}
-{% block title %}Sign in · DigitalRyze Partner Portal{% endblock %}
+{% block title %}Sign in · DigitalRyze {{ "Admin Console" if team else "Partner Portal" }}{% endblock %}
+{% block portal %}{{ "Admin Console" if team else "Partner Portal" }}{% endblock %}
+{% block pitch %}
+{% if team %}
+<h1>DigitalRyze Admin Console</h1>
+<p>Manage affiliates, referrals, client payments, commission statements and payouts.</p>
+{% else %}
+{{ super() }}
+{% endif %}
+{% endblock %}
 {% block form %}
 <form method="post" autocomplete="on">
-  <h2>Sign in</h2>
-  <p class="mute">Affiliates and the DigitalRyze team use the same sign-in.</p>
+  <h2>{{ "Team sign-in" if team else "Partner sign-in" }}</h2>
+  <p class="mute">{{ "For the DigitalRyze team only." if team else "See your referred clients, monthly earnings and payouts." }}</p>
   {% for m in get_flashed_messages() %}<div class="flash" role="alert">{{ m }}</div>{% endfor %}
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <label class="f">Email<input type="email" name="email" required autofocus autocomplete="username"></label>
   <label class="f">Password<input type="password" name="password" required autocomplete="current-password"></label>
   <button class="btn p" style="width:100%">Sign in</button>
+  {% if not team %}
   <p class="alt">Not a partner yet? <a href="{{ url_for('apply') }}">Apply to the affiliate program</a></p>
+  {% endif %}
 </form>
 {% endblock %}

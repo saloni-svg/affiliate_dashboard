@@ -12,6 +12,6 @@
   <label class="f">How will you refer clients? <span>(optional)</span><textarea name="about" rows="3" maxlength="300">{{ form.get('about','') }}</textarea></label>
   <label class="f">Choose a password <span>(8+ characters)</span><input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
   <button class="btn p" style="width:100%">Submit application</button>
-  <p class="alt">Already a partner? <a href="{{ url_for('login') }}">Sign in</a></p>
+  <p class="alt">Already a partner? <a href="{{ url_for('partner_login') }}">Sign in</a></p>
 </form>
 {% endblock %}

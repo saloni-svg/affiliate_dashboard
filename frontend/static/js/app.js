@@ -52,7 +52,7 @@ function nextTier(rev) { const t = S.settings.tiers; const c = tierOf(rev); if (
 async function api(name, body = {}) {
   try {
     const r = await fetch('/api/action/' + name, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': CSRF}, body: JSON.stringify(body)});
-    if (r.status === 401) { location.href = '/login'; return false; }
+    if (r.status === 401) { location.href = document.body.dataset.login || '/login'; return false; }
     const j = await r.json();
     if (!j.ok) { toast(j.error || 'Something went wrong.'); return false; }
     S = j.state; render(); if (j.message) toast(j.message); return true;
@@ -60,7 +60,7 @@ async function api(name, body = {}) {
 }
 async function loadState() {
   const r = await fetch('/api/state');
-  if (r.status === 401) { location.href = '/login'; return; }
+  if (r.status === 401) { location.href = document.body.dataset.login || '/login'; return; }
   S = await r.json();
   if (!isAdminUser()) view.role = S.me.affiliateId;
   render();

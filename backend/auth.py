@@ -47,10 +47,32 @@ def check_csrf(token) -> bool:
     return bool(token) and bool(expected) and secrets.compare_digest(token, expected)
 
 
-def login_required(view):
-    @wraps(view)
-    def wrapper(*args, **kwargs):
-        if not current_user():
-            return redirect(url_for("login", next=request.path))
-        return view(*args, **kwargs)
-    return wrapper
+# Affiliates and the DigitalRyze team have separate addresses:
+#   affiliates  /partner  (sign in at /partner/login)
+#   team        /admin    (sign in at /admin/login)
+HOME = {"affiliate": "partner_home", "admin": "admin_home"}
+LOGIN = {"affiliate": "partner_login", "admin": "admin_login"}
+
+
+def home_url(user) -> str:
+    return url_for(HOME[user["role"]])
+
+
+def login_url(role: str) -> str:
+    return url_for(LOGIN.get(role, "partner_login"))
+
+
+def role_required(role: str):
+    """Only signed-in users with this role may open the page. Others are sent to sign in,
+    or (if signed in with the other role) to their own dashboard."""
+    def deco(view):
+        @wraps(view)
+        def wrapper(*args, **kwargs):
+            user = current_user()
+            if not user:
+                return redirect(url_for(LOGIN[role], next=request.path))
+            if user["role"] != role:
+                return redirect(home_url(user))
+            return view(*args, **kwargs)
+        return wrapper
+    return deco

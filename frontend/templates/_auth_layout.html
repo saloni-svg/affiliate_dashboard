@@ -12,10 +12,12 @@
 <body>
 <div class="auth">
   <section class="side">
-    <div class="brand"><img class="brandlogo" src="{{ url_for('static', filename='img/logo-light.png') }}" alt="DigitalRyze"><span class="portal">Partner Portal</span></div>
+    <div class="brand"><img class="brandlogo" src="{{ url_for('static', filename='img/logo-light.png') }}" alt="DigitalRyze"><span class="portal">{% block portal %}Partner Portal{% endblock %}</span></div>
     <div>
+      {% block pitch %}
       <h1>Earn every month your clients stay with us.</h1>
       <p>Lifetime recurring commission on the service fees your referred clients pay. One flat rate per month, set by their total.</p>
+      {% endblock %}
     </div>
     <div class="tiers">
       <div><span>Up to ₹1L a month</span><b>10%</b></div>

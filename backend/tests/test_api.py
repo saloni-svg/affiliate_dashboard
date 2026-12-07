@@ -34,13 +34,18 @@ def app(tmp_path):
                        "LOAD_SAMPLE_ON_FIRST_RUN": True, "TESTING": True})
 
 
+def post_login(c, page, email, password):
+    token = re.search(r'name="csrf" value="([^"]+)"', c.get(page).get_data(as_text=True)).group(1)
+    return c.post(page, data={"email": email, "password": password, "csrf": token})
+
+
 def login(app, email, password):
+    """Sign in on the right page: the team at /admin/login, partners at /partner/login."""
     c = app.test_client()
-    page = c.get("/login").get_data(as_text=True)
-    token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
-    r = c.post("/login", data={"email": email, "password": password, "csrf": token})
+    page = "/admin/login" if email == ADMIN[0] else "/partner/login"
+    r = post_login(c, page, email, password)
     assert r.status_code == 302, "login failed"
-    c.csrf = re.search(r'name="csrf" content="([^"]+)"', c.get("/").get_data(as_text=True)).group(1)
+    c.csrf = re.search(r'name="csrf" content="([^"]+)"', c.get("/", follow_redirects=True).get_data(as_text=True)).group(1)
     return c
 
 
@@ -56,9 +61,41 @@ def test_login_required(app):
 
 def test_wrong_password_rejected(app):
     c = app.test_client()
-    token = re.search(r'name="csrf" value="([^"]+)"', c.get("/login").get_data(as_text=True)).group(1)
-    r = c.post("/login", data={"email": ADMIN[0], "password": "nope", "csrf": token})
+    r = post_login(c, "/admin/login", ADMIN[0], "nope")
     assert r.status_code == 200 and "incorrect" in r.get_data(as_text=True)
+
+
+def test_each_sign_in_page_accepts_only_its_own_accounts(app):
+    c = app.test_client()
+    r = post_login(c, "/partner/login", ADMIN[0], ADMIN[1])
+    assert r.status_code == 200 and "/admin/login" in r.get_data(as_text=True)
+    assert c.get("/api/state").status_code == 401            # not signed in
+    r = post_login(c, "/admin/login", "rohan.mehta@example.com", SAMPLE_PASSWORD)
+    assert r.status_code == 200 and "/partner/login" in r.get_data(as_text=True)
+    assert c.get("/api/state").status_code == 401
+
+
+def test_partner_and_admin_addresses_are_separate(app):
+    anon = app.test_client()
+    assert anon.get("/partner").headers["Location"].startswith("/partner/login")
+    assert anon.get("/admin").headers["Location"].startswith("/admin/login")
+    assert anon.get("/").headers["Location"] == "/partner/login"
+    assert anon.get("/login").headers["Location"] == "/partner/login"
+    assert "Apply to the affiliate program" in anon.get("/partner/login").get_data(as_text=True)
+    assert "Apply to the affiliate program" not in anon.get("/admin/login").get_data(as_text=True)
+
+    aff = login(app, "rohan.mehta@example.com", SAMPLE_PASSWORD)
+    assert aff.get("/admin").headers["Location"] == "/partner"     # partners can't open the admin console
+    assert aff.get("/").headers["Location"] == "/partner"
+    page = aff.get("/partner").get_data(as_text=True)
+    assert "Partner Portal" in page and 'id="roleSel"' not in page
+    assert aff.post("/logout", data={"csrf": aff.csrf}).headers["Location"] == "/partner/login"
+
+    adm = login(app, ADMIN[0], ADMIN[1])
+    assert adm.get("/partner").headers["Location"] == "/admin"
+    assert adm.get("/").headers["Location"] == "/admin"
+    assert 'id="roleSel"' in adm.get("/admin").get_data(as_text=True)
+    assert adm.post("/logout", data={"csrf": adm.csrf}).headers["Location"] == "/admin/login"
 
 
 def test_affiliate_sees_only_own_data(app):

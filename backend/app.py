@@ -12,7 +12,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import seed
 import timeutil
 from api import bp as api_bp
-from auth import check_csrf, csrf_token, current_user, login_required
+from auth import check_csrf, csrf_token, current_user, home_url, login_url, role_required
 from config import DEFAULT_ADMIN_PASSWORD, FRONTEND_DIR, INSTANCE_DIR, Config
 from db import close_db, get_db, init_schema, lock_for_setup, now_iso
 from services import audit, new_id
@@ -48,35 +48,69 @@ def create_app(overrides: dict | None = None) -> Flask:
                 flash("Your form expired. Please try again.")
                 return redirect(request.path)
 
+    # ------------------------------------------------------------ pages
+    # Affiliates use /partner (sign in at /partner/login); the team uses /admin (/admin/login).
     @app.get("/")
-    @login_required
     def index():
+        user = current_user()
+        return redirect(home_url(user) if user else url_for("partner_login"))
+
+    @app.get("/partner")
+    @role_required("affiliate")
+    def partner_home():
         return render_template("app.html", user=current_user())
 
-    @app.route("/login", methods=["GET", "POST"])
+    @app.get("/admin")
+    @role_required("admin")
+    def admin_home():
+        return render_template("app.html", user=current_user())
+
+    @app.route("/partner/login", methods=["GET", "POST"])
+    def partner_login():
+        return sign_in("affiliate")
+
+    @app.route("/admin/login", methods=["GET", "POST"])
+    def admin_login():
+        return sign_in("admin")
+
+    @app.get("/login")
     def login():
+        """Old shared sign-in address: send people to the partner sign-in."""
+        return redirect(url_for("partner_login"))
+
+    def sign_in(role):
+        """Sign-in page for one audience. Each page only accepts its own kind of account."""
+        user = current_user()
+        if request.method == "GET" and user and user["role"] == role:
+            return redirect(home_url(user))
         if request.method == "POST":
             email = request.form.get("email", "").strip().lower()
             row = get_db().execute(
                 """SELECT u.*, a.status AS aff_status FROM users u
                    LEFT JOIN affiliates a ON a.id = u.affiliate_id WHERE u.email = ?""", (email,)).fetchone()
-            if row and check_password_hash(row["password_hash"], request.form.get("password", "")):
-                if row["role"] == "affiliate" and row["aff_status"] == "rejected":
-                    flash("This affiliate application was not approved. Contact the DigitalRyze partner team.")
-                else:
-                    session.clear()
-                    session["uid"] = row["id"]
-                    session.permanent = True
-                    nxt = request.args.get("next", "/")
-                    return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/")
-            else:
+            if not row or not check_password_hash(row["password_hash"], request.form.get("password", "")):
                 flash("Email or password is incorrect.")
-        return render_template("login.html")
+            elif row["role"] != role:
+                if role == "affiliate":
+                    flash("This sign-in is for partners. DigitalRyze team members sign in at /admin/login.")
+                else:
+                    flash("This sign-in is for the DigitalRyze team. Partners sign in at /partner/login.")
+            elif row["role"] == "affiliate" and row["aff_status"] == "rejected":
+                flash("This affiliate application was not approved. Contact the DigitalRyze partner team.")
+            else:
+                session.clear()
+                session["uid"] = row["id"]
+                session.permanent = True
+                nxt = request.args.get("next", "")
+                home = url_for("admin_home" if role == "admin" else "partner_home")
+                return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else home)
+        return render_template("login.html", team=role == "admin")
 
     @app.post("/logout")
     def logout():
+        user = current_user()
         session.clear()
-        return redirect(url_for("login"))
+        return redirect(login_url(user["role"] if user else "affiliate"))
 
     @app.route("/apply", methods=["GET", "POST"])
     def apply():
@@ -108,7 +142,7 @@ def create_app(overrides: dict | None = None) -> Flask:
             audit(db, "System", "Application received", f"{name} applied to the affiliate program")
             db.commit()
             flash("Application received. Sign in any time to check its status.")
-            return redirect(url_for("login"))
+            return redirect(url_for("partner_login"))
         return render_template("apply.html", form={})
 
     return app
