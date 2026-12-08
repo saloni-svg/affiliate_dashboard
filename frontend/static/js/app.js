@@ -358,6 +358,7 @@ settings() {
   <div class="f2" style="margin-top:14px"><label class="f">Payout target (business days after month close)<input type="number" name="payoutDays" value="${S.settings.payoutDays}" min="1" max="60"></label><label class="f">Minimum payout (₹)<input type="number" name="minPayout" value="${S.settings.minPayout}" min="0"></label><label class="f">Referral link base<input type="text" name="baseUrl" value="${esc(S.settings.baseUrl)}"></label></div>
   <button class="btn p">Save settings</button></form>
   <div class="panel"><h3>Data</h3><p class="sub">Stored in the server's SQLite database. Sample data replaces everything except admin logins.</p><div class="row"><button class="btn" data-act="loadSample">Replace with sample data</button><button class="btn" data-act="wipe">Clear all data</button></div></div>
+  <form class="panel" id="emailForm"><h3>Your sign-in email</h3><p class="sub">You currently sign in as <b>${esc(S.me.email)}</b>.</p><div class="f2"><label class="f">New sign-in email<input type="email" name="email" required maxlength="80" autocomplete="username"></label><label class="f">Current password <span>(to confirm)</span><input type="password" name="current" required autocomplete="current-password"></label></div><button class="btn p">Change email</button></form>
   <form class="panel" id="pwForm"><h3>Your admin password</h3><div class="f2"><label class="f">Current password<input type="password" name="current" required autocomplete="current-password"></label><label class="f">New password<input type="password" name="password" required minlength="8" autocomplete="new-password"></label><label class="f">Confirm new password<input type="password" name="confirm" required autocomplete="new-password"></label></div><button class="btn p">Change password</button></form>`;
 }};
 function affTable(m) {
@@ -473,12 +474,13 @@ document.addEventListener('change', e => {
   if (k === 'cs') { view.cs = e.target.value; render(); }
 });
 document.addEventListener('submit', async e => {
-  const f = e.target; if (!['leadForm', 'acctForm', 'setForm', 'pwForm'].includes(f.id)) return;   // other forms (sign out, dialogs) handle themselves
+  const f = e.target; if (!['leadForm', 'acctForm', 'setForm', 'pwForm', 'emailForm'].includes(f.id)) return;   // other forms (sign out, dialogs) handle themselves
   e.preventDefault(); const d = Object.fromEntries(new FormData(f)); const btn = f.querySelector('button.p'); if (btn) btn.disabled = true;
   if (f.id === 'leadForm') { d.services = new FormData(f).getAll('svc'); delete d.svc; if (!isAdminUser() || view.role !== 'admin') d.affiliateId = view.role; await api('lead.submit', d); }
   if (f.id === 'acctForm') { d.affiliateId = view.role; await api('account.update', d); }
   if (f.id === 'setForm') { await api('settings.save', {tiers: S.settings.tiers.map((x, i) => ({upto: x.upto == null ? null : d['u' + i], rate: d['r' + i]})), payoutDays: d.payoutDays, minPayout: d.minPayout, baseUrl: d.baseUrl}); }
   if (f.id === 'pwForm') { if (await api('me.password', d)) f.reset(); }
+  if (f.id === 'emailForm') { if (await api('me.email', d)) setTimeout(() => location.reload(), 1200); }
   if (btn && document.body.contains(btn)) btn.disabled = false;
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('.ov')) closeModal(); });

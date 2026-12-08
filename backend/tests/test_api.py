@@ -75,6 +75,17 @@ def test_each_sign_in_page_accepts_only_its_own_accounts(app):
     assert c.get("/api/state").status_code == 401
 
 
+def test_admin_can_change_sign_in_email(app):
+    c = login(app, ADMIN[0], ADMIN[1])
+    assert act(c, "me.email", {"email": "new@test.local", "current": "wrong"}).status_code == 400
+    assert act(c, "me.email", {"email": "rohan.mehta@example.com", "current": ADMIN[1]}).status_code == 400  # taken
+    assert act(c, "me.email", {"email": "New@Test.local", "current": ADMIN[1]}).get_json()["ok"]
+    c2 = app.test_client()
+    r = post_login(c2, "/admin/login", "new@test.local", ADMIN[1])
+    assert r.status_code == 302 and r.headers["Location"] == "/admin"
+    assert post_login(app.test_client(), "/admin/login", ADMIN[0], ADMIN[1]).status_code == 200   # old email no longer works
+
+
 def test_admin_and_partner_can_be_signed_in_together(app):
     """Signing in as a partner in another tab must not turn the admin dashboard into the partner one."""
     c = login(app, ADMIN[0], ADMIN[1])

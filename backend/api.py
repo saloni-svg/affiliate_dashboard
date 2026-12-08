@@ -620,6 +620,25 @@ def settings_save(conn, u, d):
     return "Settings saved. Approved statements keep the rate they were approved at."
 
 
+@action("me.email")
+def me_email(conn, u, d):
+    """An admin changes their own sign-in email (confirmed with their current password)."""
+    row = one(conn, "SELECT password_hash FROM users WHERE id = ?", u["id"])
+    if not check_password_hash(row["password_hash"], str(d.get("current") or "")):
+        raise ActionError("Current password is incorrect.")
+    email = s(d, "email", "Email", True, 80).lower()
+    if not EMAIL_RE.match(email):
+        raise ActionError("Enter a valid email address.")
+    if email == u["email"]:
+        raise ActionError("That is already your sign-in email.")
+    if one(conn, "SELECT id FROM users WHERE lower(email) = ?", email) or \
+       one(conn, "SELECT id FROM affiliates WHERE lower(email) = ?", email):
+        raise ActionError("Another account already uses that email.")
+    conn.execute("UPDATE users SET email = ? WHERE id = ?", (email, u["id"]))
+    audit(conn, who_label(u), "Sign-in email changed", f"{u['email']} → {email}")
+    return f"Sign-in email changed to {email}. Use it next time you sign in."
+
+
 @action("me.password")
 def me_password(conn, u, d):
     row = one(conn, "SELECT password_hash FROM users WHERE id = ?", u["id"])

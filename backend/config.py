@@ -48,7 +48,7 @@ class Config:
     DATABASE = _database()
 
     # First admin login, created automatically when the database has no users.
-    ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "admin@digitalryze.com")
+    ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "zafar@digitalryze.com")
     ADMIN_PASSWORD = _admin_password()
 
     # Load the sample program (5 affiliates, 12 clients, 6 months) on first run.

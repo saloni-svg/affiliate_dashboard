@@ -62,7 +62,7 @@ On the first run the app creates the database at `backend/instance/portal.db`, a
 
 | Who | Email | Password |
 |---|---|---|
-| Admin (sign in at `/admin/login`) | `admin@digitalryze.com` | `ChangeMe@123` |
+| Admin (sign in at `/admin/login`) | `zafar@digitalryze.com` | `ChangeMe@123` |
 | Sample affiliate (sign in at `/login`) | `rohan.mehta@example.com` (also `priya.nair@…`, `arjun.k@…`, `sneha@growthcircle.example`) | `Partner@123` |
 
 **Change the admin password** in Settings before real use, and clear the sample data with Settings → **Clear all data**.
@@ -73,7 +73,7 @@ To start with an empty program instead, set `LOAD_SAMPLE=0` before the first run
 
 | Variable | Default | What it does |
 |---|---|---|
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@digitalryze.com` / `ChangeMe@123` | First admin login, created only when the database has no users |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `zafar@digitalryze.com` / `ChangeMe@123` | First admin login, created only when the database has no users |
 | `LOAD_SAMPLE` | `1` | `0` = start with no sample data |
 | `DATABASE_URL` | not set | PostgreSQL address (Supabase). When set, the app uses it instead of SQLite |
 | `DATABASE` | `backend/instance/portal.db` | Location of the SQLite database file (used when `DATABASE_URL` isn't set) |
