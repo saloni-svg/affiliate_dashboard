@@ -32,6 +32,16 @@ def create_app(overrides: dict | None = None) -> Flask:
     app.register_blueprint(api_bp)
     app.jinja_env.globals["csrf_token"] = csrf_token
 
+    def asset(filename):
+        """Static file address with a version that changes whenever the file does,
+        so browsers load the new CSS/JS after an update instead of a cached copy."""
+        try:
+            v = int(os.path.getmtime(os.path.join(app.static_folder, filename)))
+        except OSError:
+            v = 0
+        return url_for("static", filename=filename, v=v)
+    app.jinja_env.globals["asset"] = asset
+
     with app.app_context():
         bootstrap(app)
 

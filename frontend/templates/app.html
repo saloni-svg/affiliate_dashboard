@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/favicon.png') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+<link rel="stylesheet" href="{{ asset('css/style.css') }}">
 </head>
 <body data-portal="{{ user.role }}" data-login="{{ url_for('admin_login' if user.role == 'admin' else 'partner_login') }}">
 <header class="top">
@@ -22,7 +22,7 @@
 <nav class="tabs" id="tabs" role="tablist"></nav>
 <main id="view"><div class="empty">Loading the portal…</div></main>
 <div id="ovl"></div>
-<script src="{{ url_for('static', filename='js/pwtoggle.js') }}"></script>
-<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+<script src="{{ asset('js/pwtoggle.js') }}"></script>
+<script src="{{ asset('js/app.js') }}"></script>
 </body>
 </html>

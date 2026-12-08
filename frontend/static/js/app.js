@@ -218,7 +218,8 @@ clients(a) {
 earnings(a) {
   const sm = summary(a.id); const ms = months(); const f = view.month && ms.includes(view.month) ? view.month : ''; const rows = sm.rows.filter(r => (!f || r.m === f) && (r.rev || r.adj || r.st)).reverse();
   return `<div class="head"><div><h1>My earnings</h1><p>One statement per calendar month. Payments are applied to your oldest unpaid month first; later corrections appear as adjustments in a following month.</p></div><div class="row">${monthSel('month', f, ms, true)}<button class="btn" data-act="expStmt" data-a="${esc(a.id)}">Export CSV</button></div></div>
-  <div class="kpis"><div class="kpi"><small>Lifetime commission</small><b>${inr(sm.life)}</b></div><div class="kpi"><small>Approved, unpaid</small><b>${inr(sm.unpaid)}</b></div><div class="kpi"><small>Paid</small><b>${inr(sm.paid)}</b></div></div>
+  ${(() => { const mc = f && sm.rows.find(r => r.m === f); const k = mc ? {lab: mLabel(f) + ' commission', life: mc.final, unpaid: r2(Math.max(0, mc.final - mc.paidPart)), paid: mc.paidPart, note: 'this month only'} : {lab: 'Lifetime commission', life: sm.life, unpaid: sm.unpaid, paid: sm.paid, note: 'all months'};
+    return `<div class="kpis"><div class="kpi"><small>${k.lab}</small><b>${inr(k.life)}</b><span>${k.note}</span></div><div class="kpi"><small>Approved, unpaid</small><b>${inr(k.unpaid)}</b><span>${k.note}</span></div><div class="kpi"><small>Paid</small><b>${inr(k.paid)}</b><span>${k.note}</span></div></div>`; })()}
   <div class="panel">${stmtTable(rows)}</div>`;
 },
 payouts(a) {
@@ -371,11 +372,14 @@ function payForm() {
   const opts = S.clients.map(c => `<option value="${esc(c.id)}">${esc(c.name)} — ${esc(aff(c.affiliateId)?.name || 'unassigned')}</option>`).join('');
   return `<div class="f2"><label class="f">Client<select name="clientId" required>${opts}</select></label><label class="f">Type<select name="type"><option value="payment">Payment received</option><option value="refund">Refund / reversal</option></select></label>
   <label class="f">Date received<input type="date" name="date" value="${today()}" required></label><label class="f">Invoice / transaction ref<input type="text" name="ref" required maxlength="40"></label>
-  <label class="f">Amount received (₹, incl. GST)<input type="number" name="received" min="0" step="0.01" required data-live></label><label class="f">GST in that amount (₹)<input type="number" name="gst" min="0" step="0.01" value="0" data-live></label>
+  <label class="f">Amount received (₹, incl. GST)<input type="number" name="received" min="0" step="0.01" required data-live></label><div class="f2" style="gap:10px"><label class="f">GST rate (%)<input type="number" name="gstRate" min="0" max="100" step="0.01" value="18" data-live></label><label class="f">GST amount (₹) <span>(calculated)</span><input type="number" name="gst" value="0" readonly tabindex="-1" aria-readonly="true" style="background:var(--soft)"></label></div>
   <label class="f">Ad spend passed to Google/Meta (₹)<input type="number" name="adSpend" min="0" step="0.01" value="0" data-live></label><label class="f">Other pass-through costs (₹)<input type="number" name="passThrough" min="0" step="0.01" value="0" data-live></label></div>
   <div class="calc" id="eligCalc">Eligible revenue: <b>₹0</b></div><label class="f">Note<input type="text" name="note" maxlength="120"></label>`;
 }
-function liveElig() { const f = $('#dlgForm'); if (!f || !$('#eligCalc')) return; const g = k => +f.elements[k]?.value || 0; const e = g('received') - g('gst') - g('adSpend') - g('passThrough'); $('#eligCalc').innerHTML = `Eligible revenue: <b>${inr(e)}</b>${e < 0 ? ' <span style="color:var(--bad)">— deductions exceed amount</span>' : ''}`; }
+function liveElig() { const f = $('#dlgForm'); if (!f || !$('#eligCalc')) return; const g = k => +f.elements[k]?.value || 0;
+  // The amount received includes GST, so GST = amount × rate / (100 + rate).
+  if (f.elements.gstRate) { const rate = Math.max(0, g('gstRate')); f.elements.gst.value = r2(g('received') * rate / (100 + rate)); }
+  const e = g('received') - g('gst') - g('adSpend') - g('passThrough'); $('#eligCalc').innerHTML = `Eligible revenue: <b>${inr(e)}</b>${e < 0 ? ' <span style="color:var(--bad)">— deductions exceed amount</span>' : ''}`; }
 function affEditor(a) {
   const isNew = !a; a = a || {name: '', email: '', phone: '', code: 'AFF' + (1000 + Math.floor(Math.random() * 9000)), status: 'active', joined: today(), payoutMethod: 'UPI', upi: '', bankName: '', acct: '', ifsc: '', pan: '', gstin: '', note: ''};
   modal(isNew ? 'Add affiliate' : 'Edit ' + a.name, `
