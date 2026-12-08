@@ -60,34 +60,33 @@ def create_app(overrides: dict | None = None) -> Flask:
                 return redirect(request.path)
 
     # ------------------------------------------------------------ pages
-    # Affiliates use /partner (sign in at /partner/login); the team uses /admin (/admin/login).
+    # Partners use the site root (sign in at /login); the team uses /admin (sign in at /admin/login).
     @app.get("/")
-    def index():
-        user = current_user()
-        return redirect(home_url(user) if user else url_for("partner_login"))
-
-    @app.get("/partner")
     @role_required("affiliate")
     def partner_home():
         return render_template("app.html", user=current_user())
+
+    @app.get("/partner")
+    def partner_old_home():
+        """Old partner address: keep links that were already shared working."""
+        return redirect(url_for("partner_home"))
+
+    @app.get("/partner/login")
+    def partner_old_login():
+        return redirect(url_for("partner_login", **request.args))
 
     @app.get("/admin")
     @role_required("admin")
     def admin_home():
         return render_template("app.html", user=current_user())
 
-    @app.route("/partner/login", methods=["GET", "POST"])
+    @app.route("/login", methods=["GET", "POST"])
     def partner_login():
         return sign_in("affiliate")
 
     @app.route("/admin/login", methods=["GET", "POST"])
     def admin_login():
         return sign_in("admin")
-
-    @app.get("/login")
-    def login():
-        """Old shared sign-in address: send people to the partner sign-in."""
-        return redirect(url_for("partner_login"))
 
     def sign_in(role):
         """Sign-in page for one audience. Each page only accepts its own kind of account."""
@@ -105,7 +104,7 @@ def create_app(overrides: dict | None = None) -> Flask:
                 if role == "affiliate":
                     flash("This sign-in is for partners. DigitalRyze team members sign in at /admin/login.")
                 else:
-                    flash("This sign-in is for the DigitalRyze team. Partners sign in at /partner/login.")
+                    flash("This sign-in is for the DigitalRyze team. Partners sign in at the main page (/login).")
             elif row["role"] == "affiliate" and row["aff_status"] == "rejected":
                 flash("This affiliate application was not approved. Contact the DigitalRyze partner team.")
             else:

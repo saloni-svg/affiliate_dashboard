@@ -9,11 +9,12 @@ Each has its own address and sign-in page:
 
 | Who | Dashboard | Sign-in page | Share it with |
 |---|---|---|---|
-| Affiliates | `/partner` | `/partner/login` (also has the "Apply" link) | all affiliates and new partners |
-| DigitalRyze team | `/admin` | `/admin/login` | the team only |
+| Affiliates | `/` (https://affiliates.digitalryze.com) | `/login` (also has the "Apply" link) | all affiliates and new partners |
+| DigitalRyze team | `/admin` (https://affiliates.digitalryze.com/admin) | `/admin/login` | the team only |
 
 Each sign-in page only accepts its own kind of account, and each dashboard sends the other kind back
-to their own. The old `/login` address and the site's home page lead to the partner sign-in.
+to their own sign-in page. One browser can be signed in to both at once. The old `/partner` and `/partner/login`
+addresses redirect to `/` and `/login`.
 
 The server does every calculation and permission check. The browser only displays what the server sends it.
 
@@ -55,14 +56,14 @@ pip install -r requirements.txt
 python backend/app.py
 ```
 
-Open **http://127.0.0.1:5000/partner/login** (affiliates) or **http://127.0.0.1:5000/admin/login** (team) in your browser.
+Open **http://127.0.0.1:5000/** (affiliates) or **http://127.0.0.1:5000/admin/login** (team) in your browser.
 
 On the first run the app creates the database at `backend/instance/portal.db`, an admin login and a sample program so every screen has data:
 
 | Who | Email | Password |
 |---|---|---|
 | Admin (sign in at `/admin/login`) | `admin@digitalryze.com` | `ChangeMe@123` |
-| Sample affiliate (sign in at `/partner/login`) | `rohan.mehta@example.com` (also `priya.nair@…`, `arjun.k@…`, `sneha@growthcircle.example`) | `Partner@123` |
+| Sample affiliate (sign in at `/login`) | `rohan.mehta@example.com` (also `priya.nair@…`, `arjun.k@…`, `sneha@growthcircle.example`) | `Partner@123` |
 
 **Change the admin password** in Settings before real use, and clear the sample data with Settings → **Clear all data**.
 
@@ -101,7 +102,7 @@ TEST_DATABASE_URL=postgresql://... python -m pytest -q   # same tests against an
 ```
 drz-affiliate-portal/
 ├── backend/                Python / Flask server
-│   ├── app.py              Flask app: /partner and /admin dashboards, their sign-in pages, sign-out, "apply" page
+│   ├── app.py              Flask app: partner (/) and /admin dashboards, their sign-in pages, sign-out, "apply" page
 │   ├── api.py              JSON API: /api/state and every action, with role checks and validation
 │   ├── commission.py       Commission engine (tiers, monthly statements, rounding, payout dates)
 │   ├── services.py         Shared database operations (ledger, approvals, audit log)

@@ -18,7 +18,7 @@ def request_portal():
     path = request.path
     if path.startswith("/admin"):
         return "admin"
-    if path.startswith("/partner"):
+    if path in ("/", "/login") or path.startswith("/partner"):
         return "affiliate"
     p = request.headers.get("X-Portal") or request.form.get("portal")
     if p in ROLES:
@@ -85,7 +85,7 @@ def check_csrf(token) -> bool:
 
 
 # Affiliates and the DigitalRyze team have separate addresses:
-#   affiliates  /partner  (sign in at /partner/login)
+#   affiliates  /         (sign in at /login)
 #   team        /admin    (sign in at /admin/login)
 HOME = {"affiliate": "partner_home", "admin": "admin_home"}
 LOGIN = {"affiliate": "partner_login", "admin": "admin_login"}

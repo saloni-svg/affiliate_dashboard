@@ -40,12 +40,12 @@ def post_login(c, page, email, password):
 
 
 def login(app, email, password):
-    """Sign in on the right page: the team at /admin/login, partners at /partner/login."""
+    """Sign in on the right page: the team at /admin/login, partners at /login."""
     c = app.test_client()
-    page = "/admin/login" if email == ADMIN[0] else "/partner/login"
+    page = "/admin/login" if email == ADMIN[0] else "/login"
     r = post_login(c, page, email, password)
     assert r.status_code == 302, "login failed"
-    c.csrf = re.search(r'name="csrf" content="([^"]+)"', c.get("/", follow_redirects=True).get_data(as_text=True)).group(1)
+    c.csrf = re.search(r'name="csrf" content="([^"]+)"', c.get("/admin" if email == ADMIN[0] else "/", follow_redirects=True).get_data(as_text=True)).group(1)
     return c
 
 
@@ -67,48 +67,46 @@ def test_wrong_password_rejected(app):
 
 def test_each_sign_in_page_accepts_only_its_own_accounts(app):
     c = app.test_client()
-    r = post_login(c, "/partner/login", ADMIN[0], ADMIN[1])
+    r = post_login(c, "/login", ADMIN[0], ADMIN[1])
     assert r.status_code == 200 and "/admin/login" in r.get_data(as_text=True)
     assert c.get("/api/state").status_code == 401            # not signed in
     r = post_login(c, "/admin/login", "rohan.mehta@example.com", SAMPLE_PASSWORD)
-    assert r.status_code == 200 and "/partner/login" in r.get_data(as_text=True)
+    assert r.status_code == 200 and "Partners sign in at the main page" in r.get_data(as_text=True)
     assert c.get("/api/state").status_code == 401
 
 
 def test_admin_and_partner_can_be_signed_in_together(app):
     """Signing in as a partner in another tab must not turn the admin dashboard into the partner one."""
     c = login(app, ADMIN[0], ADMIN[1])
-    r = post_login(c, "/partner/login", "rohan.mehta@example.com", SAMPLE_PASSWORD)
-    assert r.headers["Location"] == "/partner"
+    r = post_login(c, "/login", "rohan.mehta@example.com", SAMPLE_PASSWORD)
+    assert r.headers["Location"] == "/"
     assert c.get("/admin").status_code == 200
-    assert c.get("/partner").status_code == 200
+    assert c.get("/").status_code == 200
     assert c.get("/api/state", headers={"X-Portal": "admin"}).get_json()["me"]["role"] == "admin"
     assert c.get("/api/state", headers={"X-Portal": "affiliate"}).get_json()["me"]["role"] == "affiliate"
     # Signing out of the partner portal keeps the admin signed in.
-    assert c.post("/logout", data={"csrf": c.csrf, "portal": "affiliate"}).headers["Location"] == "/partner/login"
+    assert c.post("/logout", data={"csrf": c.csrf, "portal": "affiliate"}).headers["Location"] == "/login"
     assert c.get("/admin").status_code == 200
-    assert c.get("/partner").status_code == 302
+    assert c.get("/").status_code == 302
 
 
 def test_partner_and_admin_addresses_are_separate(app):
     anon = app.test_client()
-    assert anon.get("/partner").headers["Location"].startswith("/partner/login")
+    assert anon.get("/").headers["Location"].startswith("/login")
+    assert anon.get("/partner").headers["Location"] == "/"                 # old addresses still work
+    assert anon.get("/partner/login").headers["Location"] == "/login"
     assert anon.get("/admin").headers["Location"].startswith("/admin/login")
-    assert anon.get("/").headers["Location"] == "/partner/login"
-    assert anon.get("/login").headers["Location"] == "/partner/login"
-    assert "Apply to the affiliate program" in anon.get("/partner/login").get_data(as_text=True)
+    assert "Apply to the affiliate program" in anon.get("/login").get_data(as_text=True)
     assert "Apply to the affiliate program" not in anon.get("/admin/login").get_data(as_text=True)
 
     aff = login(app, "rohan.mehta@example.com", SAMPLE_PASSWORD)
     assert aff.get("/admin").headers["Location"].startswith("/admin/login")   # partners can't open the admin console
-    assert aff.get("/").headers["Location"] == "/partner"
-    page = aff.get("/partner").get_data(as_text=True)
+    page = aff.get("/").get_data(as_text=True)
     assert "Partner Portal" in page and 'id="roleSel"' not in page
-    assert aff.post("/logout", data={"csrf": aff.csrf}).headers["Location"] == "/partner/login"
+    assert aff.post("/logout", data={"csrf": aff.csrf, "portal": "affiliate"}).headers["Location"] == "/login"
 
     adm = login(app, ADMIN[0], ADMIN[1])
-    assert adm.get("/partner").headers["Location"].startswith("/partner/login")
-    assert adm.get("/").headers["Location"] == "/admin"
+    assert adm.get("/").headers["Location"].startswith("/login")
     assert 'id="roleSel"' in adm.get("/admin").get_data(as_text=True)
     assert adm.post("/logout", data={"csrf": adm.csrf}).headers["Location"] == "/admin/login"
 
