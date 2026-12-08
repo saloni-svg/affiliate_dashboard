@@ -116,12 +116,28 @@ function emptyView() { return `<div class="panel empty"><h2>No program data yet<
 
 /* ---------- charts ---------- */
 let charts = []; const ro = new ResizeObserver(() => charts.forEach(c => c()));
-function chartBox(id, data) { charts.push({id, data}); return `<div class="fig"><svg id="${id}" role="img" aria-label="Monthly commission chart"></svg></div>`; }
+function chartBox(id, data) { charts.push({id, data}); const two = data.some(d => d.r != null); return `${two ? '<div class="row sub" style="gap:16px;margin:0 0 6px"><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--acc2);margin-right:6px"></i>Client revenue</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--ok);margin-right:6px"></i>Commission earned</span></div>' : ''}<div class="fig"><svg id="${id}" role="img" aria-label="${two ? 'Monthly revenue and commission chart' : 'Monthly commission chart'}"></svg></div>`; }
 function drawCharts() { const list = charts; charts = []; ro.disconnect(); for (const c of list) { const s = document.getElementById(c.id); if (!s) continue; const draw = () => bar(s, c.data); charts.push(draw); ro.observe(s); draw(); } }
 function bar(s, data) {
   const W = s.clientWidth, H = s.clientHeight; if (!W) return; const narrow = W < 520;
-  const pl = 8, pr = 8, pt = 26, pb = 46; const max = Math.max(1, ...data.map(d => d.v)); const bw = (W - pl - pr) / data.length;
+  const pl = 8, pr = 8, pt = 26, pb = 46; const two = data.some(d => d.r != null); const max = Math.max(1, ...data.map(d => Math.max(d.v, d.r || 0))); const bw = (W - pl - pr) / data.length;
   let g = '';
+  if (two) {
+    const fs = narrow ? 10 : 12, ph = H - pt - pb;
+    data.forEach((d, i) => {
+      const w = bw * .32, x1 = pl + i * bw + bw * .16, x2 = x1 + w + bw * .04, cx = pl + i * bw + bw / 2;
+      const h1 = Math.max(0, d.r || 0) / max * ph, h2 = Math.max(0, d.v) / max * ph, y1 = H - pb - h1, y2 = H - pb - h2;
+      const st = d.prov ? 'fill-opacity=".45" stroke-dasharray="4 3" stroke-width="1.5"' : '';
+      g += `<rect x="${x1}" y="${y1}" width="${w}" height="${h1}" rx="4" fill="var(--acc2)" ${d.prov ? st + ' stroke="var(--acc2)"' : ''}/>`;
+      g += `<rect x="${x2}" y="${y2}" width="${w}" height="${h2}" rx="4" fill="var(--ok)" ${d.prov ? st + ' stroke="var(--ok)"' : ''}/>`;
+      if (!narrow) g += `<text x="${x1 + w/2}" y="${y1 - 6}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="currentColor">${esc(lakh(d.r || 0))}</text>`;
+      g += `<text x="${x2 + w/2}" y="${y2 - 6}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="var(--ok)">${esc(lakh(d.v))}</text>`;
+      g += `<text x="${cx}" y="${H - pb + 18}" text-anchor="middle" font-size="12" fill="var(--mute)">${esc(d.l)}</text>`;
+      if (!narrow && d.t) g += `<text x="${cx}" y="${H - pb + 34}" text-anchor="middle" font-size="11" fill="var(--mute)">${esc(d.t)}</text>`;
+    });
+    s.innerHTML = `<line x1="${pl}" x2="${W - pr}" y1="${H - pb}" y2="${H - pb}" stroke="var(--line)"/>${g}`;
+    return;
+  }
   data.forEach((d, i) => {
     const h = Math.max(0, d.v) / max * (H - pt - pb); const x = pl + i * bw + bw * .18, w = bw * .64, y = H - pb - h;
     g += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="${d.prov ? 'url(#hatch)' : 'var(--acc2)'}" ${d.prov ? 'stroke="var(--acc)" stroke-width="1.5"' : ''}/>`;
@@ -159,14 +175,16 @@ overview(a) {
     <div class="kpi"><small>Paid to you</small><b>${lakh(sm.paid)}</b><span>to date</span></div>
     <div class="kpi"><small>Client revenue generated</small><b>${lakh(sm.rev)}</b><span>lifetime eligible</span></div>
     <div class="kpi"><small>Referred clients</small><b>${act} <span style="font-size:15px">active</span></b><span>${cl.length - act} inactive</span></div></div>
-  <div class="grid g2"><div class="panel"><h3>Monthly commission</h3><p class="sub" style="margin:0 0 6px">Hatched bar = current month, still provisional</p>${chartBox('affChart', last.map(r => ({l: MN[+r.m.slice(5) - 1], v: r.final, t: r.rate + '%', prov: r.cur})))}</div>
+  <div class="grid g2"><div class="panel"><h3>Monthly revenue &amp; commission</h3><p class="sub" style="margin:0 0 6px">Last 6 months · faded bars = current month, still provisional</p>${chartBox('affChart', last.map(r => ({l: MN[+r.m.slice(5) - 1], v: r.final, r: r.rev, t: r.rate + '%', prov: r.cur})))}</div>
   <div class="panel"><h3>Your referral link</h3>${a.status === 'active' ? `<div class="link"><code>${esc(S.settings.baseUrl + a.code)}</code><button class="btn p" data-act="copy" data-t="${esc(S.settings.baseUrl + a.code)}">Copy link</button></div>` : '<p class="mute">Available once your account is active.</p>'}
-    <h3 style="margin-top:18px">This month by client</h3>${perClient(a.id, c.m, 4)}<button class="btn g s" data-act="tab" data-k="clients">See all referrals →</button></div></div>`;
+    <h3 style="margin-top:18px">This month by client</h3>${perClient(a.id, c.m, 4)}<button class="btn g s" data-act="tab" data-k="clients">See all referrals →</button></div></div>
+  ${recentBlocks(a, sm)}`;
 },
 clients(a) {
   const ms = months(); const m = view.month && ms.includes(view.month) ? view.month : curMonth(); const c = calc(a.id, m);
-  return `<div class="head"><div><h1>My referrals</h1><p>Every client attributed to you. Commission for each client is that client's eligible revenue × your tier rate for the month (${c.rate}% in ${mLabel(m)}).</p></div>${monthSel('month', m, ms)}</div>
-  <div class="panel">${perClient(a.id, m)}</div>${leadsTable(S.leads.filter(l => l.affiliateId === a.id && l.status !== 'approved'), false)}`;
+  const cs = view.cs || 'all';
+  return `<div class="head"><div><h1>My referrals</h1><p>Every client attributed to you. Commission for each client is that client's eligible revenue × your tier rate for the month (${c.rate}% in ${mLabel(m)}). “To date” columns add up every month since the client was referred.</p></div><div class="row"><input type="text" placeholder="Search clients" value="${esc(view.cq || '')}" data-chg="cq" style="max-width:220px" aria-label="Search clients"><select data-chg="cs" aria-label="Client status">${['all','active','inactive'].map(x => `<option value="${x}" ${x === cs ? 'selected' : ''}>${x === 'all' ? 'All statuses' : cap(x)}</option>`).join('')}</select>${monthSel('month', m, ms)}</div></div>
+  <div class="panel">${perClient(a.id, m, 0, {q: view.cq, status: cs})}</div>${leadsTable(S.leads.filter(l => l.affiliateId === a.id && l.status !== 'approved'), false)}`;
 },
 earnings(a) {
   const sm = summary(a.id); const ms = months(); const f = view.month && ms.includes(view.month) ? view.month : ''; const rows = sm.rows.filter(r => (!f || r.m === f) && (r.rev || r.adj || r.st)).reverse();
@@ -207,11 +225,26 @@ account(a) {
     <button class="btn p">Save details</button><p class="note">TDS may be deducted from payouts as required by law.</p></form>
   <div class="panel"><h3>Program terms in brief</h3>${ladder(-1, -1)}<ul style="padding-left:20px"><li>Lifetime recurring commission while your referred clients keep paying.</li><li>One flat rate per month, set by total eligible revenue across all your clients.</li><li>Calculated on service fees actually received — excluding GST, ad spend, pass-through costs and refunds.</li><li>Monthly statements, reviewed and paid within ${S.settings.payoutDays} business days of approval.</li></ul><p class="sub">Referral code ${esc(a.code)} · Partner since ${fmtDate(a.joined)}</p></div></div>`;
 }};
-function perClient(a, m, limit) {
-  const c = calc(a, m); let cl = clientsOf(a).map(x => ({x, rev: c.per[x.id] || 0})).sort((p, q) => q.rev - p.rev); if (limit) cl = cl.filter(r => r.rev).slice(0, limit);
-  if (!cl.length) return '<div class="empty">No client revenue recorded for this month yet.</div>';
-  const tot = c.live ?? c.rev;
-  return `<div class="scroll"><table class="stack"><thead><tr><th>Client</th>${limit ? '' : '<th>Services</th><th>Referred</th><th>Status</th><th>Attribution</th>'}<th class="num">Eligible revenue</th><th class="num">Your commission</th></tr></thead><tbody>${cl.map(({x, rev}) => `<tr><td><b>${esc(x.name)}</b></td>${limit ? '' : `<td>${esc(x.services.join(', '))}</td><td>${fmtDate(x.referred)}</td><td>${pill(x.status)}</td><td>${pill(x.attribution)}</td>`}<td class="num">${inr(rev)}</td><td class="num">${inr(rev * c.rate / 100)}</td></tr>`).join('')}</tbody>${limit ? '' : `<tfoot><tr><td colspan="5">Total · ${mLabel(m)} at ${c.rate}%</td><td class="num">${inr(tot)}</td><td class="num">${inr(tot * c.rate / 100)}</td></tr></tfoot>`}</table></div>`;
+/* A client's eligible revenue and commission over every month so far (each month at that month's rate). */
+function clientToDate(a, id) { let rev = 0, com = 0; for (const m of months()) { const c = calc(a, m); const v = c.per[id] || 0; rev += v; com += v * c.rate / 100; } return {rev: r2(rev), com: r2(com)}; }
+function perClient(a, m, limit, f = {}) {
+  const c = calc(a, m); const all = clientsOf(a); const q = (f.q || '').trim().toLowerCase();
+  let cl = all.filter(x => (!f.status || f.status === 'all' || x.status === f.status) && (!q || (x.name + ' ' + x.services.join(' ')).toLowerCase().includes(q)))
+    .map(x => ({x, rev: c.per[x.id] || 0, td: limit ? null : clientToDate(a, x.id)})).sort((p, r) => r.rev - p.rev || (r.td?.rev || 0) - (p.td?.rev || 0));
+  if (limit) cl = cl.filter(r => r.rev).slice(0, limit);
+  if (!cl.length) return `<div class="empty">${all.length && !limit ? 'No clients match this search.' : 'No client revenue recorded for this month yet.'}</div>`;
+  const tot = c.live ?? c.rev; const filtered = cl.length !== all.length;
+  const rows = cl.map(({x, rev, td}) => `<tr><td><b>${esc(x.name)}</b></td>${limit ? '' : `<td>${esc(x.services.join(', '))}</td><td>${fmtDate(x.referred)}</td><td>${pill(x.status)}</td><td>${pill(x.attribution)}</td>`}<td class="num">${inr(rev)}</td><td class="num">${inr(rev * c.rate / 100)}</td>${limit ? '' : `<td class="num">${inr(td.rev)}</td><td class="num">${inr(td.com)}</td>`}</tr>`).join('');
+  const sumTd = k => inr(cl.reduce((s, r) => s + r.td[k], 0));
+  return `<div class="scroll"><table class="stack"><thead><tr><th>Client</th>${limit ? '' : '<th>Services</th><th>Referred</th><th>Status</th><th>Attribution</th>'}<th class="num">${limit ? 'Eligible revenue' : mLabel(m) + ' revenue'}</th><th class="num">${limit ? 'Your commission' : mLabel(m) + ' commission'}</th>${limit ? '' : '<th class="num">Revenue to date</th><th class="num">Commission to date</th>'}</tr></thead><tbody>${rows}</tbody>${limit ? '' : `<tfoot><tr><td colspan="5">${filtered ? 'Shown clients' : 'Total'} · ${mLabel(m)} at ${c.rate}%</td><td class="num">${inr(filtered ? cl.reduce((s, r) => s + r.rev, 0) : tot)}</td><td class="num">${inr((filtered ? cl.reduce((s, r) => s + r.rev, 0) : tot) * c.rate / 100)}</td><td class="num">${sumTd('rev')}</td><td class="num">${sumTd('com')}</td></tr></tfoot>`}</table></div>${limit ? '' : '<p class="note">Commission to date is calculated client by client at each month\'s tier rate and includes the current month\'s provisional amount. Adjustments are applied to the monthly statement, not to individual clients — see My earnings for payable totals.</p>'}`;
+}
+/* Partner overview: last few monthly statements and payouts, as in the earnings and payout tabs. */
+function recentBlocks(a, sm) {
+  const st = sm.rows.filter(r => r.rev || r.adj || r.st).slice(-5).reverse();
+  const ps = S.payouts.filter(p => p.affiliateId === a.id).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 5);
+  const head = (t, k) => `<div class="row" style="justify-content:space-between"><h3>${t}</h3><button class="btn g s" data-act="tab" data-k="${k}">View all →</button></div>`;
+  return `<div class="grid g2"><div class="panel">${head('Recent earnings', 'earnings')}${st.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Month</th><th class="num">Client revenue</th><th class="num">Rate</th><th class="num">Commission</th><th>Status</th></tr></thead><tbody>${st.map(c => `<tr><td>${mLabel(c.m)}</td><td class="num">${inr(c.rev)}</td><td class="num">${c.rate}%</td><td class="num"><b>${inr(c.final)}</b></td><td>${pill(c.status === 'Approved' ? c.payStatus : c.status)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No statements yet.</div>'}</div>
+  <div class="panel">${head('Payout history', 'payouts')}${ps.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Payout date</th><th class="num">Amount</th><th>Method</th><th>Reference</th><th>Status</th></tr></thead><tbody>${ps.map(p => `<tr><td>${fmtDate(p.date)}</td><td class="num"><b>${inr(p.amount)}</b></td><td>${esc(p.method)}</td><td>${esc(p.ref || '—')}</td><td>${pill(p.status)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No payouts yet.</div>'}</div></div>`;
 }
 function leadsTable(ls, admin) {
   if (!ls.length) return admin ? '<div class="panel empty">No referral submissions waiting.</div>' : '';
@@ -230,7 +263,7 @@ overview() {
   const cur = act.map(a => calc(a.id, cm)), last = S.affiliates.map(a => calc(a.id, lm));
   let due = 0; for (const a of S.affiliates) { const s = summary(a.id); due += s.pend + s.appr; }
   const pendApps = S.affiliates.filter(a => a.status === 'pending').length, pendLeads = S.leads.filter(l => l.status === 'pending').length, pendSt = S.affiliates.reduce((n, a) => n + closedMonths().filter(m => calc(a.id, m).status === 'Pending approval').length, 0);
-  const prog = months().slice(-6).map(m => { let v = 0; for (const a of S.affiliates) v += calc(a.id, m).final; return {l: MN[+m.slice(5) - 1], v: r2(v), prov: m === cm}; });
+  const prog = months().slice(-6).map(m => { let v = 0, r = 0; for (const a of S.affiliates) { const c = calc(a.id, m); v += c.final; r += c.rev; } return {l: MN[+m.slice(5) - 1], v: r2(v), r: r2(r), t: r ? (v / r * 100).toFixed(1) + '%' : '', prov: m === cm}; });
   const lastRev = r2(last.reduce((s, c) => s + c.rev, 0)), lastCom = r2(last.reduce((s, c) => s + c.final, 0));
   const pl = (n, w) => `<b>${n}</b> ${w}${n === 1 ? '' : 's'}`;
   return `<div class="head"><div><h1>${lakh(lastRev)} in referred revenue last month, ${lakh(lastCom)} in commission</h1><p>${mLabel(lm)} commission is ${lastRev ? ((lastCom / lastRev * 100).toFixed(1) + '% of referred revenue') : '—'}. ${pendSt ? `${pendSt} statement${pendSt > 1 ? 's' : ''} still need approval before payout.` : 'All closed statements are approved.'}</p></div></div>
@@ -238,7 +271,7 @@ overview() {
   <div class="kpi"><small>Active referred clients</small><b>${S.clients.filter(c => c.status === 'active').length}</b><span>${S.clients.length} total</span></div>
   <div class="kpi"><small>${MN[+cm.slice(5) - 1]} revenue so far</small><b>${lakh(cur.reduce((s, c) => s + c.rev, 0))}</b><span>provisional</span></div>
   <div class="kpi"><small>Commission due</small><b>${lakh(due)}</b><span>pending + approved, unpaid</span></div></div>
-  <div class="grid g2"><div class="panel"><h3>Program commission by month</h3>${chartBox('admChart', prog)}</div>
+  <div class="grid g2"><div class="panel"><h3>Referred revenue &amp; commission by month</h3><p class="sub" style="margin:0 0 6px">All affiliates · % = commission as a share of revenue · faded bars = current month, provisional</p>${chartBox('admChart', prog)}</div>
   <div class="panel"><h3>Needs your attention</h3>${attention(pl(pendApps, 'affiliate application'), '', 'affiliates')}${attention(pl(pendLeads, 'referral submission'), '', 'referrals')}${attention(pl(pendSt, 'statement') + ' to approve', '', 'commissions')}${attention(`${mLabel(lm)} payouts due by <b>${fmtDate(businessDaysAfter(lm, S.settings.payoutDays))}</b>`, '', 'payouts', 'Payouts', true)}</div></div>
   <div class="panel"><h3>Affiliates this month (provisional)</h3>${affTable(cm)}</div>`;
 },
@@ -394,6 +427,7 @@ document.addEventListener('input', e => {
   if (e.target.matches('[data-live]')) liveElig();
   const k = e.target.dataset?.chg;
   if (k === 'camp') { view.camp = e.target.value.trim().replace(/[^\w-]/g, ''); const a = aff(view.role); const full = S.settings.baseUrl + a.code + (view.camp ? '&utm_campaign=' + encodeURIComponent(view.camp) : ''); $('#fullLink').textContent = full; $('#fullLink').nextElementSibling.dataset.t = full; }
+  if (k === 'cq') { view.cq = e.target.value; clearTimeout(window._cq); window._cq = setTimeout(() => { render(); const i = document.querySelector('[data-chg=cq]'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); }
   if (k === 'aq') { view.aq = e.target.value; clearTimeout(window._aq); window._aq = setTimeout(() => { render(); const i = document.querySelector('[data-chg=aq]'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); }
 });
 document.addEventListener('change', e => {
@@ -401,6 +435,7 @@ document.addEventListener('change', e => {
   const k = e.target.dataset?.chg;
   if (k === 'month') { view.month = e.target.value || null; render(); }
   if (k === 'af') { view.af = e.target.value; render(); }
+  if (k === 'cs') { view.cs = e.target.value; render(); }
 });
 document.addEventListener('submit', async e => {
   const f = e.target; if (!['leadForm', 'acctForm', 'setForm', 'pwForm'].includes(f.id)) return;   // other forms (sign out, dialogs) handle themselves
