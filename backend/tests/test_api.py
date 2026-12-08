@@ -75,6 +75,21 @@ def test_each_sign_in_page_accepts_only_its_own_accounts(app):
     assert c.get("/api/state").status_code == 401
 
 
+def test_admin_and_partner_can_be_signed_in_together(app):
+    """Signing in as a partner in another tab must not turn the admin dashboard into the partner one."""
+    c = login(app, ADMIN[0], ADMIN[1])
+    r = post_login(c, "/partner/login", "rohan.mehta@example.com", SAMPLE_PASSWORD)
+    assert r.headers["Location"] == "/partner"
+    assert c.get("/admin").status_code == 200
+    assert c.get("/partner").status_code == 200
+    assert c.get("/api/state", headers={"X-Portal": "admin"}).get_json()["me"]["role"] == "admin"
+    assert c.get("/api/state", headers={"X-Portal": "affiliate"}).get_json()["me"]["role"] == "affiliate"
+    # Signing out of the partner portal keeps the admin signed in.
+    assert c.post("/logout", data={"csrf": c.csrf, "portal": "affiliate"}).headers["Location"] == "/partner/login"
+    assert c.get("/admin").status_code == 200
+    assert c.get("/partner").status_code == 302
+
+
 def test_partner_and_admin_addresses_are_separate(app):
     anon = app.test_client()
     assert anon.get("/partner").headers["Location"].startswith("/partner/login")
@@ -85,14 +100,14 @@ def test_partner_and_admin_addresses_are_separate(app):
     assert "Apply to the affiliate program" not in anon.get("/admin/login").get_data(as_text=True)
 
     aff = login(app, "rohan.mehta@example.com", SAMPLE_PASSWORD)
-    assert aff.get("/admin").headers["Location"] == "/partner"     # partners can't open the admin console
+    assert aff.get("/admin").headers["Location"].startswith("/admin/login")   # partners can't open the admin console
     assert aff.get("/").headers["Location"] == "/partner"
     page = aff.get("/partner").get_data(as_text=True)
     assert "Partner Portal" in page and 'id="roleSel"' not in page
     assert aff.post("/logout", data={"csrf": aff.csrf}).headers["Location"] == "/partner/login"
 
     adm = login(app, ADMIN[0], ADMIN[1])
-    assert adm.get("/partner").headers["Location"] == "/admin"
+    assert adm.get("/partner").headers["Location"].startswith("/partner/login")
     assert adm.get("/").headers["Location"] == "/admin"
     assert 'id="roleSel"' in adm.get("/admin").get_data(as_text=True)
     assert adm.post("/logout", data={"csrf": adm.csrf}).headers["Location"] == "/admin/login"

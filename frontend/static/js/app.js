@@ -27,7 +27,22 @@ new MutationObserver(() => { for (const c of document.querySelectorAll('.stack t
 /* ---------- state from the server ---------- */
 let S = null;
 let view = {role: 'admin', tab: 'overview', month: null};
-try { Object.assign(view, JSON.parse(localStorage.getItem('drz-view') || '{}')); } catch {}
+/* The current screen lives in the address (#tab=… or #as=<affiliate>&tab=…), so a refresh keeps it.
+   A fresh sign-in opens the plain address, which always starts on the home screen. */
+function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  view.role = h.get('as') || 'admin';
+  view.tab = h.get('tab') || 'overview';
+}
+function writeHash() {
+  const h = new URLSearchParams();
+  if (view.role !== 'admin' && isAdminUser()) h.set('as', view.role);
+  if (view.tab !== 'overview') h.set('tab', view.tab);
+  const next = h.toString() ? '#' + h : '';
+  if (next !== location.hash) history.replaceState(null, '', location.pathname + location.search + next);
+}
+readHash();
+addEventListener('hashchange', () => { readHash(); render(); });
 const isAdminUser = () => S.me.role === 'admin';
 const curMonth = () => S.curMonth;
 const months = () => S.months;
@@ -51,7 +66,7 @@ function nextTier(rev) { const t = S.settings.tiers; const c = tierOf(rev); if (
 /* ---------- server calls ---------- */
 async function api(name, body = {}) {
   try {
-    const r = await fetch('/api/action/' + name, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': CSRF}, body: JSON.stringify(body)});
+    const r = await fetch('/api/action/' + name, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': CSRF, 'X-Portal': document.body.dataset.portal}, body: JSON.stringify(body)});
     if (r.status === 401) { location.href = document.body.dataset.login || '/login'; return false; }
     const j = await r.json();
     if (!j.ok) { toast(j.error || 'Something went wrong.'); return false; }
@@ -59,7 +74,7 @@ async function api(name, body = {}) {
   } catch (e) { toast('Could not reach the server. Check your connection and try again.'); return false; }
 }
 async function loadState() {
-  const r = await fetch('/api/state');
+  const r = await fetch('/api/state', {headers: {'X-Portal': document.body.dataset.portal}});
   if (r.status === 401) { location.href = document.body.dataset.login || '/login'; return; }
   S = await r.json();
   if (!isAdminUser()) view.role = S.me.affiliateId;
@@ -102,14 +117,15 @@ function render() {
   if (view.role !== 'admin' && !aff(view.role)) view.role = 'admin';
   const isA = view.role === 'admin';
   const tabs = TABS[isA ? 'admin' : 'aff']; if (!tabs.some(t => t[0] === view.tab)) view.tab = 'overview';
-  try { localStorage.setItem('drz-view', JSON.stringify({role: view.role, tab: view.tab})); } catch {}
+  writeHash();
   $('#portalName').textContent = isA ? 'Admin Console' : (isAdminUser() ? 'Previewing affiliate portal' : 'Affiliate Partner Portal');
   const sel = $('#roleSel');
   if (sel) { sel.innerHTML = `<option value="admin">Admin console</option><optgroup label="Affiliate portals">${S.affiliates.filter(a => a.status !== 'rejected').map(a => `<option value="${esc(a.id)}">${esc(a.name)}${a.status !== 'active' ? ' (' + esc(a.status) + ')' : ''}</option>`).join('')}</optgroup>`; sel.value = view.role; }
   const counts = isA ? {affiliates: S.affiliates.filter(a => a.status === 'pending').length, referrals: S.leads.filter(l => l.status === 'pending').length, commissions: S.affiliates.reduce((n, a) => n + closedMonths().filter(m => calc(a.id, m).status === 'Pending approval').length, 0)} : {};
   $('#tabs').innerHTML = tabs.map(([k, l]) => `<button role="tab" aria-selected="${k === view.tab}" data-act="tab" data-k="${k}">${l}${counts[k] ? `<span class="ct">${counts[k]}</span>` : ''}</button>`).join('');
   const fn = isA ? ADMIN[view.tab] : AFF[view.tab];
-  $('#view').innerHTML = (isA && !S.affiliates.length && view.tab === 'overview') ? emptyView() : fn(isA ? null : aff(view.role));
+  const banner = (!isA && isAdminUser()) ? `<div class="flash row" style="justify-content:space-between;align-items:center"><span>You are previewing <b>${esc(aff(view.role).name)}</b>'s partner portal, exactly as they see it.</span><button class="btn p" data-act="exitPreview">Back to admin console</button></div>` : '';
+  $('#view').innerHTML = banner + ((isA && !S.affiliates.length && view.tab === 'overview') ? emptyView() : fn(isA ? null : aff(view.role)));
   drawCharts();
 }
 function emptyView() { return `<div class="panel empty"><h2>No program data yet</h2><p>Add your first affiliate from the Affiliates tab, or load the sample program to explore every screen.</p><div class="row" style="justify-content:center"><button class="btn p" data-act="loadSample">Load sample data</button><button class="btn" data-act="tab" data-k="affiliates">Add an affiliate</button></div></div>`; }
@@ -379,6 +395,7 @@ const A = {
   close: closeModal,
   closeBg: (d, e) => { if (e.target.classList.contains('ov')) closeModal(); },
   copy: d => copy(d.t),
+  exitPreview: () => { view.role = 'admin'; view.tab = 'overview'; render(); scrollTo(0, 0); },
   viewAs: d => { view.role = d.id; view.tab = 'overview'; closeModal(); render(); scrollTo(0, 0); },
   loadSample: () => modal('Load sample data?', '<p>This replaces every affiliate, client, payment, statement and payout with a sample program of 5 affiliates, 12 clients and six months of payments. Admin logins are kept.</p>', 'Load sample', () => { view.role = 'admin'; return api('data.sample'); }),
   wipe: () => modal('Clear all data?', '<p>Every affiliate (and their login), client, payment, statement and payout will be deleted. Admin logins and settings are kept. This cannot be undone.</p>', 'Clear everything', () => api('data.wipe')),

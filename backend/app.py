@@ -12,7 +12,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import seed
 import timeutil
 from api import bp as api_bp
-from auth import check_csrf, csrf_token, current_user, home_url, login_url, role_required
+from auth import (check_csrf, csrf_token, current_user, home_url, login_url, request_portal, role_required,
+                  sign_in_session, sign_out_session)
 from config import DEFAULT_ADMIN_PASSWORD, FRONTEND_DIR, INSTANCE_DIR, Config
 from db import close_db, get_db, init_schema, lock_for_setup, now_iso
 from services import audit, new_id
@@ -98,9 +99,7 @@ def create_app(overrides: dict | None = None) -> Flask:
             elif row["role"] == "affiliate" and row["aff_status"] == "rejected":
                 flash("This affiliate application was not approved. Contact the DigitalRyze partner team.")
             else:
-                session.clear()
-                session["uid"] = row["id"]
-                session.permanent = True
+                sign_in_session(role, row["id"])
                 nxt = request.args.get("next", "")
                 home = url_for("admin_home" if role == "admin" else "partner_home")
                 return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else home)
@@ -108,9 +107,9 @@ def create_app(overrides: dict | None = None) -> Flask:
 
     @app.post("/logout")
     def logout():
-        user = current_user()
-        session.clear()
-        return redirect(login_url(user["role"] if user else "affiliate"))
+        role = request_portal() or "affiliate"
+        sign_out_session(role)
+        return redirect(login_url(role))
 
     @app.route("/apply", methods=["GET", "POST"])
     def apply():

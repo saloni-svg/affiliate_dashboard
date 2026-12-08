@@ -4,6 +4,7 @@ Usage:
     python backend/seed.py --sample            # replace all program data with the sample program
     python backend/seed.py --wipe              # delete all program data (keeps admin logins)
     python backend/seed.py --create-admin EMAIL PASSWORD
+    python backend/seed.py --set-password EMAIL PASSWORD   # reset any user's password (admin or partner)
 """
 import argparse
 import json
@@ -154,6 +155,7 @@ def main():
     p.add_argument("--sample", action="store_true")
     p.add_argument("--wipe", action="store_true")
     p.add_argument("--create-admin", nargs=2, metavar=("EMAIL", "PASSWORD"))
+    p.add_argument("--set-password", nargs=2, metavar=("EMAIL", "PASSWORD"))
     args = p.parse_args()
     conn = connect(Config.DATABASE)
     init_schema(conn)
@@ -162,6 +164,15 @@ def main():
             sys.exit("Password must be at least 8 characters.")
         create_admin(conn, *args.create_admin)
         print("Admin created:", args.create_admin[0])
+    if args.set_password:
+        email, pw = args.set_password[0].strip().lower(), args.set_password[1]
+        if len(pw) < 8:
+            sys.exit("Password must be at least 8 characters.")
+        row = conn.execute("SELECT id, role FROM users WHERE email = ?", (email,)).fetchone()
+        if not row:
+            sys.exit(f"No user with email {email}.")
+        conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (generate_password_hash(pw), row["id"]))
+        print(f"Password updated for {email} ({row['role']}).")
     if args.wipe:
         wipe(conn)
         print("All program data deleted.")
@@ -169,7 +180,7 @@ def main():
         load_sample(conn)
         print(f"Sample data loaded. Affiliate logins use password {SAMPLE_PASSWORD}")
     conn.commit()
-    if not (args.sample or args.wipe or args.create_admin):
+    if not (args.sample or args.wipe or args.create_admin or args.set_password):
         p.print_help()
 
 

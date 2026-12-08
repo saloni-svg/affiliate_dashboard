@@ -7,19 +7,56 @@ from flask import g, redirect, request, session, url_for
 from db import get_db
 
 
+# One browser can be signed in to both portals at once: the team sign-in and the partner sign-in
+# are kept separately, so signing in to one never replaces the other.
+ROLES = ("admin", "affiliate")
+
+
+def request_portal():
+    """Which portal this request belongs to: from the address (/admin…, /partner…), the X-Portal
+    header the dashboard sends with API calls, or a form's "portal" field (sign out)."""
+    path = request.path
+    if path.startswith("/admin"):
+        return "admin"
+    if path.startswith("/partner"):
+        return "affiliate"
+    p = request.headers.get("X-Portal") or request.form.get("portal")
+    if p in ROLES:
+        return p
+    # Not tied to a portal (e.g. "/"): use whichever sign-in exists, the team first.
+    uids = session.get("uids") or {}
+    return next((r for r in ROLES if uids.get(r)), None)
+
+
+def sign_in_session(role, uid):
+    uids = dict(session.get("uids") or {})
+    uids[role] = uid
+    session["uids"] = uids
+    session.permanent = True
+    g.pop("user", None)
+
+
+def sign_out_session(role):
+    uids = dict(session.get("uids") or {})
+    uids.pop(role, None)
+    session["uids"] = uids
+    g.pop("user", None)
+
+
 def current_user():
-    """The signed-in user as a dict, or None. Rejected affiliates are treated as signed out."""
+    """The user signed in to this request's portal, or None. Rejected affiliates are treated as signed out."""
     if "user" in g:
         return g.user
     user = None
-    uid = session.get("uid")
+    role = request_portal()
+    uid = (session.get("uids") or {}).get(role) if role else None
     if uid:
         row = get_db().execute(
             """SELECT u.id, u.email, u.role, u.affiliate_id, a.name, a.status
                FROM users u LEFT JOIN affiliates a ON a.id = u.affiliate_id WHERE u.id = ?""",
             (uid,),
         ).fetchone()
-        if row and not (row["role"] == "affiliate" and row["status"] in (None, "rejected")):
+        if row and row["role"] == role and not (row["role"] == "affiliate" and row["status"] in (None, "rejected")):
             user = dict(row)
     g.user = user
     return user
@@ -63,16 +100,13 @@ def login_url(role: str) -> str:
 
 
 def role_required(role: str):
-    """Only signed-in users with this role may open the page. Others are sent to sign in,
-    or (if signed in with the other role) to their own dashboard."""
+    """Only users signed in to this portal may open the page; others are sent to its sign-in page."""
     def deco(view):
         @wraps(view)
         def wrapper(*args, **kwargs):
             user = current_user()
-            if not user:
+            if not user or user["role"] != role:
                 return redirect(url_for(LOGIN[role], next=request.path))
-            if user["role"] != role:
-                return redirect(home_url(user))
             return view(*args, **kwargs)
         return wrapper
     return deco
