@@ -17,7 +17,7 @@ const fmtDate = d => { if (!d) return '—'; const [y, m, dd] = d.slice(0, 10).s
 const fmtTs = t => { const d = new Date(t); return isNaN(d) ? '—' : d.toLocaleString('en-IN', {day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'}); };
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
 const mask = s => s ? '•••• ' + String(s).slice(-4) : '—';
-const PILL = {active:'ok',approved:'ok',paid:'ok',Paid:'ok',Approved:'info',pending:'warn','Pending approval':'warn',Provisional:'info',processing:'info',Processing:'info',suspended:'bad',rejected:'bad',failed:'bad',Failed:'bad',reversed:'bad',Reversed:'bad',inactive:'',refund:'bad','Awaiting payout':'warn'};
+const PILL = {active:'ok',approved:'ok',paid:'ok',Paid:'ok',Approved:'info',pending:'warn','Pending approval':'warn',Provisional:'info',processing:'info',Processing:'info',suspended:'bad',rejected:'bad',failed:'bad',Failed:'bad',reversed:'bad',Reversed:'bad',inactive:'',refund:'bad','Awaiting payout':'warn',Unpaid:'warn','Partly paid':'info'};
 const pill = s => `<span class="pill ${PILL[s] ?? ''}">${esc(cap(String(s)))}</span>`;
 const CSRF = document.querySelector('meta[name=csrf]').content;
 
@@ -55,10 +55,23 @@ const tierOf = (rev, tiers = S.settings.tiers) => { for (let i = 0; i < tiers.le
 const tierRange = (i, t = S.settings.tiers) => i === 0 ? `Up to ${lakh(t[0].upto)}` : t[i].upto == null ? `Above ${lakh(t[i-1].upto)}` : `${lakh(t[i-1].upto)} – ${lakh(t[i].upto)}`;
 const blankCalc = (a, m) => ({a, m, rev: 0, rate: S.settings.tiers[0].rate, tier: 0, gross: 0, adj: 0, adjs: [], per: {}, st: null, cur: m === curMonth(), locked: false, final: 0, status: m === curMonth() ? 'Provisional' : 'No revenue', payStatus: '—', payout: null});
 const calc = (a, m) => S.calcs[a + '|' + m] || blankCalc(a, m);
+/* An affiliate's money: everything earned (the current month as it stands), what has been paid,
+   and what is still owed. Payments settle the oldest months first, so each month is Paid, Partly paid
+   or Unpaid. A payment counts in full, including any TDS withheld from it. */
 function summary(a) {
-  const rows = months().map(m => calc(a, m)); let life = 0, pend = 0, appr = 0, paid = 0, rev = 0;
-  for (const c of rows) { rev += c.rev; if (c.cur) continue; life += c.final; if (c.status === 'Pending approval') pend += c.final; else if (c.status === 'Approved') appr += c.final; else if (c.status === 'Paid') paid += c.final; }
-  return {rows, life: r2(life), pend: r2(pend), appr: r2(appr), paid: r2(paid), rev: r2(rev), cur: rows[rows.length - 1]};
+  const rows = months().map(m => calc(a, m));
+  const pos = S.payouts.filter(p => p.affiliateId === a);
+  const sum = st => r2(pos.filter(p => st.includes(p.status)).reduce((s, p) => s + p.amount + (p.tds || 0), 0));
+  const paid = sum(['paid']), sent = sum(['processing', 'paid']);
+  let life = 0, rev = 0, left = paid;
+  for (const c of rows) {
+    rev += c.rev; life += c.final;
+    const got = c.final > 0 ? Math.min(left, c.final) : 0; left = r2(left - got);
+    c.paidPart = r2(got);
+    c.pay = c.final <= 0 ? (c.final < 0 ? 'Adjustment' : '—') : got >= c.final - 0.005 ? 'Paid' : got > 0 ? 'Partly paid' : 'Unpaid';
+  }
+  life = r2(life);
+  return {rows, life, paid, unpaid: r2(life - paid), due: r2(life - sent), rev: r2(rev), cur: rows[rows.length - 1]};
 }
 function businessDaysAfter(month, n) { const d = new Date(+month.slice(0, 4), +month.slice(5), 0); let k = 0; while (k < n) { d.setDate(d.getDate() + 1); const w = d.getDay(); if (w && w < 6) k++; } return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
 function nextTier(rev) { const t = S.settings.tiers; const c = tierOf(rev); if (c.i >= t.length - 1) return null; return {need: r2(t[c.i].upto - rev + 1), rate: t[c.i+1].rate, at: t[c.i].upto}; }
@@ -168,9 +181,10 @@ function bar(s, data) {
 function ladder(rev, tierI) { const t = S.settings.tiers; return `<div class="ladder">${t.map((x, i) => `<div class="rung ${i === tierI ? 'here' : ''}"><b>${x.rate}%</b><span>${tierRange(i)}<span class="sub"> monthly eligible revenue</span></span></div>`).join('')}</div>`; }
 function monthSel(act, val, list, withAll) { return `<select data-chg="${act}" aria-label="Month">${withAll ? `<option value="">All months</option>` : ''}${list.slice().reverse().map(m => `<option value="${m}" ${m === val ? 'selected' : ''}>${mLabel(m)}${m === curMonth() ? ' (open)' : ''}</option>`).join('')}</select>`; }
 const svcChecks = (sel = []) => `<div class="checks">${S.services.map(s => `<label><input type="checkbox" name="svc" value="${esc(s)}" ${sel.includes(s) ? 'checked' : ''}> ${esc(s)}</label>`).join('')}</div>`;
+const payPill = c => `${pill(c.pay)}${c.pay === 'Partly paid' ? `<div class="sub">${inr(c.paidPart)} paid · ${inr(r2(c.final - c.paidPart))} unpaid</div>` : ''}`;
 function stmtTable(rows) {
   if (!rows.length) return '<div class="empty">No statements yet.</div>';
-  return `<div class="scroll"><table class="stack"><thead><tr><th>Month</th><th class="num">Eligible revenue</th><th>Tier</th><th class="num">Rate</th><th class="num">Gross</th><th class="num">Adjustments</th><th class="num">Final payable</th><th>Approval</th><th>Payout</th></tr></thead><tbody>${rows.map(c => `<tr><td>${mLabel(c.m)}</td><td class="num">${inr(c.rev)}</td><td>Tier ${c.tier + 1}</td><td class="num">${c.rate}%</td><td class="num">${inr(c.gross)}</td><td class="num">${c.adj ? inr(c.adj) : '—'}${c.adjs.length ? `<div class="sub">${c.adjs.map(x => esc(x.reason)).join('; ')}</div>` : ''}</td><td class="num"><b>${inr(c.final)}</b></td><td>${pill(c.status)}</td><td>${pill(c.payStatus)}${c.payout?.ref ? `<div class="sub">Ref ${esc(c.payout.ref)}</div>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="scroll"><table class="stack"><thead><tr><th>Month</th><th class="num">Eligible revenue</th><th>Tier</th><th class="num">Rate</th><th class="num">Gross</th><th class="num">Adjustments</th><th class="num">Final payable</th><th>Status</th></tr></thead><tbody>${rows.map(c => `<tr><td>${mLabel(c.m)}</td><td class="num">${inr(c.rev)}</td><td>Tier ${c.tier + 1}</td><td class="num">${c.rate}%</td><td class="num">${inr(c.gross)}</td><td class="num">${c.adj ? inr(c.adj) : '—'}${c.adjs.length ? `<div class="sub">${c.adjs.map(x => esc(x.reason)).join('; ')}</div>` : ''}</td><td class="num"><b>${inr(c.final)}</b></td><td>${payPill(c)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 /* ================= AFFILIATE PORTAL ================= */
@@ -180,14 +194,13 @@ overview(a) {
   const last = sm.rows.slice(-6);
   const banner = a.status !== 'active' ? `<div class="panel" style="border-color:var(--warn)"><b>Your account is ${esc(a.status)}.</b> ${a.status === 'pending' ? 'The DigitalRyze team is reviewing your application. Your referral link activates once you are approved.' : 'New referrals are paused. Contact the DigitalRyze partner team.'}</div>` : '';
   return `${banner}<div class="head"><div><h1>${esc(a.name.split(' ')[0])}, your clients have paid ${lakh(c.rev)} so far in ${MN[+c.m.slice(5) - 1]}</h1><p>That puts you on the ${c.rate}% tier this month. Rates are set once the month closes, on the total eligible revenue from all your referred clients.</p></div></div>
-  <div class="hero"><div class="now"><small>${mLabel(c.m)} · estimated commission (provisional)</small><div class="big">${inr(c.final)}</div><div>${inr(c.rev)} eligible revenue × ${c.rate}%</div>
+  <div class="hero"><div class="now"><small>${mLabel(c.m)} · commission so far</small><div class="big">${inr(c.final)}</div><div>${inr(c.rev)} eligible revenue × ${c.rate}%</div>
     ${nt ? `<div class="prog" style="background:#24407f"><i style="width:${Math.min(100, Math.max(0, c.rev) / nt.at * 100)}%"></i></div><small>${lakh(nt.need)} more this month moves you to <b>${nt.rate}%</b> on the whole month</small>` : '<p><b>You are on the top tier.</b></p>'}
     <div class="meta"><div><small>Active clients</small><b>${act}</b></div><div><small>Next payout target</small><b>${fmtDate(businessDaysAfter(addMonth(c.m, -1), S.settings.payoutDays))}</b></div></div></div>
     <div class="panel" style="margin:0"><h3>Commission tiers · flat rate on the full month</h3>${ladder(c.rev, c.tier)}</div></div>
   <div class="kpis">
-    <div class="kpi"><small>Lifetime commission</small><b>${lakh(sm.life)}</b><span>closed months</span></div>
-    <div class="kpi"><small>Pending approval</small><b>${lakh(sm.pend)}</b><span>under review</span></div>
-    <div class="kpi"><small>Approved, awaiting payout</small><b>${lakh(sm.appr)}</b><span>being paid</span></div>
+    <div class="kpi"><small>Lifetime commission</small><b>${lakh(sm.life)}</b><span>earned to date</span></div>
+    <div class="kpi"><small>Approved, awaiting payout</small><b>${lakh(sm.unpaid)}</b><span>unpaid</span></div>
     <div class="kpi"><small>Paid to you</small><b>${lakh(sm.paid)}</b><span>to date</span></div>
     <div class="kpi"><small>Client revenue generated</small><b>${lakh(sm.rev)}</b><span>lifetime eligible</span></div>
     <div class="kpi"><small>Referred clients</small><b>${act} <span style="font-size:15px">active</span></b><span>${cl.length - act} inactive</span></div></div>
@@ -204,14 +217,14 @@ clients(a) {
 },
 earnings(a) {
   const sm = summary(a.id); const ms = months(); const f = view.month && ms.includes(view.month) ? view.month : ''; const rows = sm.rows.filter(r => (!f || r.m === f) && (r.rev || r.adj || r.st)).reverse();
-  return `<div class="head"><div><h1>My earnings</h1><p>One statement per calendar month. Approved statements are locked; later corrections appear as adjustments in a following month.</p></div><div class="row">${monthSel('month', f, ms, true)}<button class="btn" data-act="expStmt" data-a="${esc(a.id)}">Export CSV</button></div></div>
-  <div class="kpis"><div class="kpi"><small>Lifetime commission</small><b>${inr(sm.life)}</b></div><div class="kpi"><small>Pending approval</small><b>${inr(sm.pend)}</b></div><div class="kpi"><small>Approved, unpaid</small><b>${inr(sm.appr)}</b></div><div class="kpi"><small>Paid</small><b>${inr(sm.paid)}</b></div></div>
+  return `<div class="head"><div><h1>My earnings</h1><p>One statement per calendar month. Payments are applied to your oldest unpaid month first; later corrections appear as adjustments in a following month.</p></div><div class="row">${monthSel('month', f, ms, true)}<button class="btn" data-act="expStmt" data-a="${esc(a.id)}">Export CSV</button></div></div>
+  <div class="kpis"><div class="kpi"><small>Lifetime commission</small><b>${inr(sm.life)}</b></div><div class="kpi"><small>Approved, unpaid</small><b>${inr(sm.unpaid)}</b></div><div class="kpi"><small>Paid</small><b>${inr(sm.paid)}</b></div></div>
   <div class="panel">${stmtTable(rows)}</div>`;
 },
 payouts(a) {
   const ps = S.payouts.filter(p => p.affiliateId === a.id).sort((x, y) => y.date.localeCompare(x.date)); const sm = summary(a.id);
   return `<div class="head"><div><h1>Payout history</h1><p>Payouts are made within ${S.settings.payoutDays} business days after month-end reconciliation and approval. Minimum payout ${inr(S.settings.minPayout)}; smaller amounts carry forward.</p></div></div>
-  <div class="kpis"><div class="kpi"><small>Total paid</small><b>${inr(sm.paid)}</b></div><div class="kpi"><small>Approved, awaiting payout</small><b>${inr(sm.appr)}</b></div><div class="kpi"><small>Paid to</small><b style="font-size:18px">${esc(a.payoutMethod)}</b><span>${a.payoutMethod === 'UPI' ? esc(a.upi || 'not set') : mask(a.acct)}</span></div></div>
+  <div class="kpis"><div class="kpi"><small>Total paid</small><b>${inr(sm.paid)}</b></div><div class="kpi"><small>Approved, awaiting payout</small><b>${inr(sm.unpaid)}</b></div><div class="kpi"><small>Paid to</small><b style="font-size:18px">${esc(a.payoutMethod)}</b><span>${a.payoutMethod === 'UPI' ? esc(a.upi || 'not set') : mask(a.acct)}</span></div></div>
   <div class="panel">${payoutTable(ps, false)}</div>`;
 },
 tools(a) {
@@ -259,7 +272,7 @@ function recentBlocks(a, sm) {
   const st = sm.rows.filter(r => r.rev || r.adj || r.st).slice(-5).reverse();
   const ps = S.payouts.filter(p => p.affiliateId === a.id).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 5);
   const head = (t, k) => `<div class="row" style="justify-content:space-between"><h3>${t}</h3><button class="btn g s" data-act="tab" data-k="${k}">View all →</button></div>`;
-  return `<div class="grid g2"><div class="panel">${head('Recent earnings', 'earnings')}${st.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Month</th><th class="num">Client revenue</th><th class="num">Rate</th><th class="num">Commission</th><th>Status</th></tr></thead><tbody>${st.map(c => `<tr><td>${mLabel(c.m)}</td><td class="num">${inr(c.rev)}</td><td class="num">${c.rate}%</td><td class="num"><b>${inr(c.final)}</b></td><td>${pill(c.status === 'Approved' ? c.payStatus : c.status)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No statements yet.</div>'}</div>
+  return `<div class="grid g2"><div class="panel">${head('Recent earnings', 'earnings')}${st.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Month</th><th class="num">Client revenue</th><th class="num">Rate</th><th class="num">Commission</th><th>Status</th></tr></thead><tbody>${st.map(c => `<tr><td>${mLabel(c.m)}</td><td class="num">${inr(c.rev)}</td><td class="num">${c.rate}%</td><td class="num"><b>${inr(c.final)}</b></td><td>${payPill(c)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No statements yet.</div>'}</div>
   <div class="panel">${head('Payout history', 'payouts')}${ps.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Payout date</th><th class="num">Amount</th><th>Method</th><th>Reference</th><th>Status</th></tr></thead><tbody>${ps.map(p => `<tr><td>${fmtDate(p.date)}</td><td class="num"><b>${inr(p.amount)}</b></td><td>${esc(p.method)}</td><td>${esc(p.ref || '—')}</td><td>${pill(p.status)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No payouts yet.</div>'}</div></div>`;
 }
 function leadsTable(ls, admin) {
@@ -277,7 +290,7 @@ const ADMIN = {
 overview() {
   const cm = curMonth(), lm = addMonth(cm, -1); const act = S.affiliates.filter(a => a.status === 'active');
   const cur = act.map(a => calc(a.id, cm)), last = S.affiliates.map(a => calc(a.id, lm));
-  let due = 0; for (const a of S.affiliates) { const s = summary(a.id); due += s.pend + s.appr; }
+  let due = 0; for (const a of S.affiliates) { const s = summary(a.id); due += s.unpaid; }
   const pendApps = S.affiliates.filter(a => a.status === 'pending').length, pendLeads = S.leads.filter(l => l.status === 'pending').length, pendSt = S.affiliates.reduce((n, a) => n + closedMonths().filter(m => calc(a.id, m).status === 'Pending approval').length, 0);
   const prog = months().slice(-6).map(m => { let v = 0, r = 0; for (const a of S.affiliates) { const c = calc(a.id, m); v += c.final; r += c.rev; } return {l: MN[+m.slice(5) - 1], v: r2(v), r: r2(r), t: r ? (v / r * 100).toFixed(1) + '%' : '', prov: m === cm}; });
   const lastRev = r2(last.reduce((s, c) => s + c.rev, 0)), lastCom = r2(last.reduce((s, c) => s + c.final, 0));
@@ -319,10 +332,10 @@ commissions() {
   <p class="note">Rule: commission = total eligible monthly revenue × the single tier rate it falls into (flat, not progressive). Tiers: ${S.settings.tiers.map((t, i) => tierRange(i) + ' → ' + t.rate + '%').join(' · ')}.</p></div>`;
 },
 payouts() {
-  const due = []; for (const a of S.affiliates) { const ms = closedMonths().map(m => calc(a.id, m)).filter(c => c.status === 'Approved' && !c.payout); if (ms.length) due.push({a, ms, amt: r2(ms.reduce((s, c) => s + c.final, 0))}); }
+  const due = []; for (const a of S.affiliates) { const sm = summary(a.id); if (sm.due > 0.005) due.push({a, ms: sm.rows.filter(c => c.pay === 'Unpaid' || c.pay === 'Partly paid'), amt: sm.due}); }
   const ps = S.payouts.slice().sort((x, y) => y.date.localeCompare(x.date));
-  return `<div class="head"><div><h1>Payouts</h1><p>Approved statements waiting for payment. Target: within ${S.settings.payoutDays} business days of month close. Amounts under ${inr(S.settings.minPayout)} carry forward.</p></div></div>
-  <div class="panel"><h3>Ready to pay</h3>${due.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Affiliate</th><th>Months</th><th class="num">Amount</th><th>Pay to</th><th></th></tr></thead><tbody>${due.map(d => `<tr><td><b>${esc(d.a.name)}</b></td><td>${esc(d.ms.map(c => mLabel(c.m)).join(', '))}</td><td class="num"><b>${inr(d.amt)}</b></td><td>${esc(d.a.payoutMethod)} · ${d.a.payoutMethod === 'UPI' ? esc(d.a.upi || 'not set') : mask(d.a.acct)}</td><td>${d.amt < S.settings.minPayout ? '<span class="sub">Below minimum — carries forward</span>' : `<button class="btn s p" data-act="pay" data-a="${esc(d.a.id)}">Create payout</button>`}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Nothing waiting. Approve statements in Commissions first.</div>'}</div>
+  return `<div class="head"><div><h1>Payouts</h1><p>What each affiliate is owed, including the current month so far. Pay the full amount or part of it; payments settle the oldest months first.</p></div></div>
+  <div class="panel"><h3>Ready to pay</h3>${due.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Affiliate</th><th>Months</th><th class="num">Amount</th><th>Pay to</th><th></th></tr></thead><tbody>${due.map(d => `<tr><td><b>${esc(d.a.name)}</b></td><td>${esc(d.ms.map(c => mLabel(c.m)).join(', '))}</td><td class="num"><b>${inr(d.amt)}</b></td><td>${esc(d.a.payoutMethod)} · ${d.a.payoutMethod === 'UPI' ? esc(d.a.upi || 'not set') : mask(d.a.acct)}</td><td><button class="btn s p" data-act="pay" data-a="${esc(d.a.id)}">Record payment</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Nothing owed right now.</div>'}</div>
   <div class="panel"><h3>Payout history</h3>${payoutTable(ps, true)}</div>`;
 },
 reports() {
@@ -405,7 +418,7 @@ const A = {
   affSet: d => { const a = aff(d.id); if (d.s === 'active') return api('affiliate.status', {id: a.id, status: 'active'});
     modal(`${d.s === 'suspended' ? 'Suspend' : 'Reject'} ${a.name}?`, reasonField() + (d.s === 'suspended' ? '<p class="sub">Existing approved commissions remain payable under the program terms.</p>' : '<p class="sub">Rejected affiliates can no longer sign in.</p>'), d.s === 'suspended' ? 'Suspend' : 'Reject', x => api('affiliate.status', {id: a.id, status: d.s, reason: x.reason})); },
   affDetail: d => { const a = aff(d.id), s = summary(a.id); modal(a.name, `<p class="sub">${esc(a.email)} · ${esc(a.phone)} · code ${esc(a.code)} · ${esc(a.status)} · since ${fmtDate(a.joined)}</p>
-    <div class="kpis"><div class="kpi"><small>Lifetime commission</small><b>${lakh(s.life)}</b></div><div class="kpi"><small>Pending + approved</small><b>${lakh(s.pend + s.appr)}</b></div><div class="kpi"><small>Paid</small><b>${lakh(s.paid)}</b></div><div class="kpi"><small>Client revenue</small><b>${lakh(s.rev)}</b></div></div>
+    <div class="kpis"><div class="kpi"><small>Lifetime commission</small><b>${lakh(s.life)}</b></div><div class="kpi"><small>Unpaid</small><b>${lakh(s.unpaid)}</b></div><div class="kpi"><small>Paid</small><b>${lakh(s.paid)}</b></div><div class="kpi"><small>Client revenue</small><b>${lakh(s.rev)}</b></div></div>
     <h3>Statements</h3>${stmtTable(s.rows.filter(r => r.rev || r.adj || r.st).reverse())}<h3 style="margin-top:14px">Clients</h3><p>${clientsOf(a.id).map(c => esc(c.name) + ' (' + esc(c.status) + ')').join(', ') || 'None yet'}</p>
     <p class="sub">Payout: ${esc(a.payoutMethod)} · ${a.payoutMethod === 'UPI' ? esc(a.upi || 'not set') : esc(a.bankName) + ' ' + mask(a.acct) + ' ' + esc(a.ifsc)} · PAN ${a.pan ? mask(a.pan) : 'not set'}</p>
     <div class="row"><button type="button" class="btn b" data-act="viewAs" data-id="${esc(a.id)}">Open ${esc(a.name.split(' ')[0])}'s portal</button><button type="button" class="btn" data-act="editAff" data-id="${esc(a.id)}">Edit details</button></div>`, null, null, true); },
@@ -421,13 +434,13 @@ const A = {
   approve: d => api('statement.approve', {affiliateId: d.a, month: d.m}),
   approveAll: d => { const list = S.affiliates.filter(a => calc(a.id, d.m).status === 'Pending approval'); modal(`Approve ${list.length} statements for ${mLabel(d.m)}?`, `<p>Total ${inr(list.reduce((s, a) => s + calc(a.id, d.m).final, 0))}. Approved statements are locked.</p>`, 'Approve all', () => api('statement.approveAll', {month: d.m})); },
   unapprove: d => api('statement.reopen', {affiliateId: d.a, month: d.m}),
-  pay: d => { const a = aff(d.a); const ms = closedMonths().map(m => calc(a.id, m)).filter(c => c.status === 'Approved' && !c.payout); const amt = r2(ms.reduce((s, c) => s + c.final, 0));
-    modal('Create payout · ' + a.name, `<div class="calc">Months: ${esc(ms.map(c => mLabel(c.m)).join(', '))}<br>Commission payable: <b>${inr(amt)}</b></div><div class="f2"><label class="f">TDS withheld (₹)<input type="number" name="tds" value="0" min="0" step="0.01"></label><label class="f">Payment date<input type="date" name="date" value="${today()}" required></label><label class="f">Method<select name="method"><option ${a.payoutMethod === 'UPI' ? 'selected' : ''}>UPI</option><option ${a.payoutMethod !== 'UPI' ? 'selected' : ''}>Bank transfer</option></select></label><label class="f">Transaction reference<input type="text" name="ref" maxlength="40"></label><label class="f">Status<select name="status"><option value="processing">Processing</option><option value="paid">Paid</option></select></label></div><p class="sub">Paying to ${a.payoutMethod === 'UPI' ? esc(a.upi || 'UPI not set') : esc(a.bankName) + ' ' + mask(a.acct)}</p>`, 'Create payout', x => { delete x._all; return api('payout.create', {...x, affiliateId: a.id}); }); },
+  pay: d => { const a = aff(d.a); const sm = summary(a.id); const ms = sm.rows.filter(c => c.pay === 'Unpaid' || c.pay === 'Partly paid'); const amt = sm.due;
+    modal('Record payment · ' + a.name, `<div class="calc">Unpaid months: ${esc(ms.map(c => mLabel(c.m)).join(', '))}<br>Owed now: <b>${inr(amt)}</b></div><div class="f2"><label class="f">Amount paid (₹) <span>(full or part)</span><input type="number" name="amount" value="${amt}" min="0.01" max="${amt}" step="0.01" required></label><label class="f">TDS withheld (₹) <span>(part of the amount)</span><input type="number" name="tds" value="0" min="0" step="0.01"></label><label class="f">Payment date<input type="date" name="date" value="${today()}" required></label><label class="f">Method<select name="method"><option ${a.payoutMethod === 'UPI' ? 'selected' : ''}>UPI</option><option ${a.payoutMethod !== 'UPI' ? 'selected' : ''}>Bank transfer</option></select></label><label class="f">Transaction reference<input type="text" name="ref" maxlength="40"></label><label class="f">Status<select name="status"><option value="processing">Processing</option><option value="paid">Paid</option></select></label></div><p class="sub">Paying to ${a.payoutMethod === 'UPI' ? esc(a.upi || 'UPI not set') : esc(a.bankName) + ' ' + mask(a.acct)}</p>`, 'Record payment', x => { delete x._all; return api('payout.create', {...x, affiliateId: a.id}); }); },
   poPaid: d => { const p = S.payouts.find(x => x.id === d.id); modal('Mark payout paid', `<label class="f">Transaction reference<input type="text" name="ref" value="${esc(p.ref)}" required maxlength="40"></label><label class="f">Payment date<input type="date" name="date" value="${today()}" required></label>`, 'Mark paid', x => api('payout.paid', {id: p.id, ref: x.ref, date: x.date})); },
   poFail: d => unpay(d.id, 'failed'),
   poRev: d => unpay(d.id, 'reversed'),
-  expStmt: d => { const a = aff(d.a); exportCsv(`${a.code}-statements.csv`, [['Month','Eligible revenue','Tier','Rate %','Gross','Adjustments','Final','Approval','Payout'], ...summary(a.id).rows.filter(r => r.rev || r.adj || r.st).map(c => [c.m, c.rev, c.tier + 1, c.rate, c.gross, c.adj, c.final, c.status, c.payStatus])]); },
-  repEarn: () => { const rows = [['Affiliate','Code','Month','Eligible revenue','Rate %','Gross','Adjustments','Final','Status','Payout']]; for (const a of S.affiliates) for (const m of months()) { const c = calc(a.id, m); if (c.rev || c.adj || c.st) rows.push([a.name, a.code, m, c.rev, c.rate, c.gross, c.adj, c.final, c.status, c.payStatus]); } exportCsv('affiliate-earnings.csv', rows); },
+  expStmt: d => { const a = aff(d.a); exportCsv(`${a.code}-statements.csv`, [['Month','Eligible revenue','Tier','Rate %','Gross','Adjustments','Final','Paid','Status'], ...summary(a.id).rows.filter(r => r.rev || r.adj || r.st).map(c => [c.m, c.rev, c.tier + 1, c.rate, c.gross, c.adj, c.final, c.paidPart, c.pay])]); },
+  repEarn: () => { const rows = [['Affiliate','Code','Month','Eligible revenue','Rate %','Gross','Adjustments','Final','Approval','Payment']]; for (const a of S.affiliates) for (const c of summary(a.id).rows) { const m = c.m; if (c.rev || c.adj || c.st) rows.push([a.name, a.code, m, c.rev, c.rate, c.gross, c.adj, c.final, c.status, c.pay]); } exportCsv('affiliate-earnings.csv', rows); },
   repPay: () => exportCsv('client-payments.csv', [['Date','Client','Affiliate','Reference','Type','Received','GST','Ad spend','Pass-through','Eligible'], ...S.payments.map(p => { const c = client(p.clientId); return [p.date, c?.name, aff(c?.affiliateId)?.name, p.ref, p.type, p.received, p.gst, p.adSpend, p.passThrough, p.eligible]; })]),
   repPo: () => exportCsv('payouts.csv', [['Affiliate','Periods','Amount','TDS','Date','Method','Reference','Status'], ...S.payouts.map(p => [aff(p.affiliateId)?.name, p.periods.join(' '), p.amount, p.tds || 0, p.date, p.method, p.ref, p.status])]),
   repAud: () => exportCsv('audit-log.csv', [['When','Who','Action','Detail'], ...S.audit.map(l => [l.at, l.who, l.action, l.detail])]),

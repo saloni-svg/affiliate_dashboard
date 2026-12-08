@@ -510,31 +510,59 @@ def statement_reopen(conn, u, d):
 
 
 # ---------------------------------------------------------------- payouts
+def affiliate_balance(conn, aid) -> dict:
+    """Commission earned in every month so far (the current month as it stands), what has been
+    paid or is being paid, and the difference still owed. Payments settle the oldest months first."""
+    ledger = load_ledger(conn)
+    finals = [(m, ledger.calc(aid, m)["final"]) for m in ledger.months()]
+    earned = r2(sum(f for _, f in finals))
+    settled = r2(sum(p["amount"] + p["tds"] for p in fetch(
+        conn, "SELECT amount, tds FROM payouts WHERE affiliate_id = ? AND status IN ('processing','paid')", aid)))
+    return {"earned": earned, "settled": settled, "due": r2(earned - settled), "finals": finals}
+
+
+def settle_months(bal, amount) -> list:
+    """Months (oldest first) that a payment of `amount` puts money towards, after earlier payments."""
+    before, left, months = bal["settled"], amount, []
+    for m, f in bal["finals"]:
+        if f <= 0:
+            continue
+        open_part = f - min(before, f)
+        before = max(0, before - f)
+        if open_part <= 0.005:
+            continue
+        months.append(m)
+        left -= open_part
+        if left <= 0.005:
+            break
+    return months
+
+
 @action("payout.create")
 def payout_create(conn, u, d):
+    """Record a payment of any amount (full or partial) against what the affiliate is owed."""
     a = must(conn, "affiliates", d.get("affiliateId"), "Affiliate")
-    rows = fetch(conn, "SELECT * FROM statements WHERE affiliate_id = ? AND status = 'approved' AND payout_id IS NULL ORDER BY month", a["id"])
-    if not rows:
-        raise ActionError("No approved, unpaid statements for this affiliate.")
-    gross = r2(sum(r["final"] for r in rows))
-    minimum = get_settings(conn)["minPayout"]
-    if gross < minimum:
-        raise ActionError(f"{inr(gross)} is below the minimum payout of {inr(minimum)}; it carries forward.")
+    bal = affiliate_balance(conn, a["id"])
+    gross = r2(num(d, "amount", "Amount"))
+    if gross <= 0:
+        raise ActionError("Enter an amount greater than zero.")
+    if gross > bal["due"] + 0.005:
+        raise ActionError(f"{inr(gross)} is more than the {inr(max(bal['due'], 0))} still owed to {a['name']}.")
     tds = num(d, "tds", "TDS")
     if tds < 0 or tds > gross:
-        raise ActionError("TDS must be between zero and the payout amount.")
+        raise ActionError("TDS must be between zero and the payment amount.")
     status = d.get("status") if d.get("status") in ("processing", "paid") else "processing"
     ref = s(d, "ref", "Transaction reference", maxlen=40)
     if status == "paid" and not ref:
         raise ActionError("A transaction reference is required to mark a payout paid.")
     method = d.get("method") if d.get("method") in ("UPI", "Bank transfer") else a["payout_method"]
+    # The months this payment settles (oldest unpaid first), shown as the payout period.
+    months = settle_months(bal, gross)
     pid = new_id("po")
-    months = [r["month"] for r in rows]
     conn.execute("INSERT INTO payouts(id, affiliate_id, periods, amount, tds, date, method, ref, status) VALUES (?,?,?,?,?,?,?,?,?)",
                  (pid, a["id"], json.dumps(months), r2(gross - tds), tds, valid_date(d.get("date"), "Payment date"), method, ref, status))
-    conn.execute(f"UPDATE statements SET payout_id = ?, status = ? WHERE affiliate_id = ? AND month IN ({','.join('?' * len(months))})",
-                 (pid, "paid" if status == "paid" else "approved", a["id"], *months))
-    audit(conn, who_label(u), "Payout created", f"{a['name']} · {inr(gross - tds)} · {status}" + (f" · {ref}" if ref else ""))
+    audit(conn, who_label(u), "Payout created", f"{a['name']} · {inr(gross - tds)}" + (f" (TDS {inr(tds)})" if tds else "")
+          + f" · {status}" + (f" · {ref}" if ref else ""))
 
 
 @action("payout.paid")

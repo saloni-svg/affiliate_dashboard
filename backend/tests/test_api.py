@@ -185,10 +185,20 @@ def test_monthly_workflow_payment_approve_payout(app):
     # approved month is locked
     r = act(c, "statement.adjust", {"affiliateId": "a2", "month": last, "amount": 1, "reason": "x"})
     assert r.status_code == 400
-    r = act(c, "payout.create", {"affiliateId": "a2", "date": "2026-12-15", "method": "UPI", "ref": "UTR1", "status": "paid", "tds": 0})
+    # any amount can be paid, up to what is owed (all months so far, current month included)
+    owed = sum(v["final"] for k, v in s["calcs"].items() if k.startswith("a2|"))
+    owed -= sum(p["amount"] + p["tds"] for p in s["payouts"] if p["affiliateId"] == "a2" and p["status"] in ("processing", "paid"))
+    r = act(c, "payout.create", {"affiliateId": "a2", "amount": round(owed, 2) + 1, "date": "2026-12-15", "ref": "UTR0", "status": "paid"})
+    assert r.status_code == 400                      # more than owed
+    r = act(c, "payout.create", {"affiliateId": "a2", "amount": 500, "date": "2026-12-15", "method": "UPI", "ref": "UTR1", "status": "paid", "tds": 0})
     assert r.get_json()["ok"], r.get_json()
     s = r.get_json()["state"]
-    assert s["calcs"]["a2|" + last]["status"] == "Paid"
+    po = [p for p in s["payouts"] if p["ref"] == "UTR1"][0]
+    assert po["amount"] == 500 and po["periods"]       # partial payment, tied to the oldest unpaid month(s)
+    r = act(c, "payout.create", {"affiliateId": "a2", "amount": round(owed - 500, 2), "date": "2026-12-16", "ref": "UTR2", "status": "paid"})
+    assert r.get_json()["ok"], r.get_json()           # the rest can be paid too
+    r = act(c, "payout.create", {"affiliateId": "a2", "amount": 1, "date": "2026-12-16", "ref": "UTR3", "status": "paid"})
+    assert r.status_code == 400                       # nothing left owed
     # the open month can't be approved
     r = act(c, "statement.approve", {"affiliateId": "a1", "month": s["curMonth"]})
     assert r.status_code == 400
