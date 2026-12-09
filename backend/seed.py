@@ -28,6 +28,7 @@ def wipe(conn):
     """Delete all program data. Admin logins and settings are kept."""
     for t in DATA_TABLES:
         conn.execute(f"DELETE FROM {t}")
+    conn.execute("DELETE FROM password_resets WHERE user_id IN (SELECT id FROM users WHERE role = 'affiliate')")
     conn.execute("DELETE FROM users WHERE role = 'affiliate'")
     conn.execute("DELETE FROM affiliates")
 
@@ -172,6 +173,7 @@ def main():
         if not row:
             sys.exit(f"No user with email {email}.")
         conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (generate_password_hash(pw), row["id"]))
+        conn.execute("UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL", (now_iso(), row["id"]))
         print(f"Password updated for {email} ({row['role']}).")
     if args.wipe:
         wipe(conn)

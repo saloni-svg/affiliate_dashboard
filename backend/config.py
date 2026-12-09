@@ -54,6 +54,15 @@ class Config:
     # Load the sample program (5 affiliates, 12 clients, 6 months) on first run.
     LOAD_SAMPLE_ON_FIRST_RUN = os.environ.get("LOAD_SAMPLE", "1") == "1"
 
+    # Email for partner password-reset links. Leave SMTP_HOST unset to skip email: requests then
+    # appear in the admin console, where an admin creates the link and sends it to the partner.
+    # Port 465 uses SSL; any other port (usually 587) uses STARTTLS.
+    SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
+    SMTP_PORT = int(os.environ.get("SMTP_PORT", "465") or 465)
+    SMTP_USER = os.environ.get("SMTP_USER", "").strip()
+    SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
+    SMTP_FROM = os.environ.get("SMTP_FROM", "").strip() or SMTP_USER
+
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     # Vercel always serves over HTTPS, so secure cookies are the default there.

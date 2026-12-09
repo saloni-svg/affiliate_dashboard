@@ -9,12 +9,13 @@ import secrets
 from flask import Flask, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import resets
 import seed
 import timeutil
 from api import bp as api_bp
 from auth import (check_csrf, csrf_token, current_user, home_url, login_url, request_portal, role_required,
                   sign_in_session, sign_out_session)
-from config import DEFAULT_ADMIN_PASSWORD, FRONTEND_DIR, INSTANCE_DIR, Config
+from config import DEFAULT_ADMIN_PASSWORD, FRONTEND_DIR, INSTANCE_DIR, ON_VERCEL, Config
 from db import close_db, get_db, init_schema, lock_for_setup, now_iso
 from services import audit, new_id
 
@@ -119,6 +120,57 @@ def create_app(overrides: dict | None = None) -> Flask:
         role = request_portal() or "affiliate"
         sign_out_session(role)
         return redirect(login_url(role))
+
+    @app.route("/forgot-password", methods=["GET", "POST"])
+    def forgot_password():
+        """Partner asks for a reset link. The answer is the same whether or not the email has an
+        account, so the form can't be used to find out who is a partner."""
+        if request.method == "POST":
+            email = request.form.get("email", "").strip().lower()
+            db = get_db()
+            row = db.execute(
+                """SELECT u.id, u.email, a.name, a.status FROM users u JOIN affiliates a ON a.id = u.affiliate_id
+                   WHERE u.email = ? AND u.role = 'affiliate'""", (email,)).fetchone()
+            if row and row["status"] != "rejected" and resets.recent_requests(db, row["id"]) < resets.MAX_REQUESTS_PER_HOUR:
+                token = resets.create(db, row["id"], "self")
+                db.commit()                                   # save the link before the (slow) email
+                sent = resets.send_link(row["email"], row["name"], reset_link(token))
+                if sent:
+                    resets.mark_emailed(db, token)
+                audit(db, "System", "Password reset requested",
+                      f"{row['name']} ({row['email']}) — " + ("link emailed" if sent else "waiting for an admin to send a link"))
+                db.commit()
+            flash("If that email belongs to a partner account, a password reset link is on its way. "
+                  + (f"It works for {resets.EMAIL_MINUTES} minutes. " if resets.email_enabled() else "")
+                  + "If it doesn't arrive, the DigitalRyze partner team can send you one.")
+            return redirect(url_for("partner_login"))
+        return render_template("forgot.html", email_on=resets.email_enabled())
+
+    @app.route("/reset-password/<token>", methods=["GET", "POST"])
+    def reset_password(token):
+        db = get_db()
+        found = resets.find(db, token)
+        if not found:
+            return render_template("reset.html", invalid=True), 404
+        if request.method == "POST":
+            pw, confirm = request.form.get("password", ""), request.form.get("confirm", "")
+            if len(pw) < 8:
+                flash("Choose a password of at least 8 characters.")
+            elif pw != confirm:
+                flash("The two passwords don't match.")
+            else:
+                db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (generate_password_hash(pw), found["user_id"]))
+                resets.close_all(db, found["user_id"])
+                audit(db, found["email"], "Password reset", "Partner set a new password with a reset link")
+                db.commit()
+                sign_out_session("affiliate")
+                flash("Your password has been changed. Sign in with your new password.")
+                return redirect(url_for("partner_login"))
+        return render_template("reset.html", invalid=False, email=found["email"])
+
+    def reset_link(token):
+        return url_for("reset_password", token=token, _external=True, _scheme="https" if ON_VERCEL else request.scheme)
+    app.reset_link = reset_link
 
     @app.route("/apply", methods=["GET", "POST"])
     def apply():

@@ -223,3 +223,73 @@ def test_apply_creates_pending_affiliate(app):
     assert s["affiliates"][0]["status"] == "pending"
     r = act(nc, "lead.submit", {"company": "X", "contact": "Y"})
     assert r.status_code == 400   # pending affiliates can't submit leads yet
+
+
+# ---------------------------------------------------------------- forgot / reset password
+PARTNER = "rohan.mehta@example.com"
+
+
+def form_post(c, page, data):
+    token = re.search(r'name="csrf" value="([^"]+)"', c.get(page).get_data(as_text=True)).group(1)
+    return c.post(page, data={**data, "csrf": token})
+
+
+def admin_reset_link(app, email=PARTNER):
+    c = login(app, ADMIN[0], ADMIN[1])
+    aid = next(a["id"] for a in c.get("/api/state").get_json()["affiliates"] if a["email"] == email)
+    j = act(c, "affiliate.resetLink", {"id": aid}).get_json()
+    assert j["ok"] and j["link"]
+    return j["link"].split("://", 1)[1].split("/", 1)[1]          # path part: reset-password/<token>
+
+
+def test_partner_sign_in_page_links_to_forgot_password(app):
+    c = app.test_client()
+    assert "/forgot-password" in c.get("/login").get_data(as_text=True)
+    assert "/forgot-password" not in c.get("/admin/login").get_data(as_text=True)
+
+
+def test_forgot_password_request_reaches_admin_without_revealing_accounts(app):
+    c = app.test_client()
+    known = form_post(c, "/forgot-password", {"email": PARTNER})
+    unknown = form_post(c, "/forgot-password", {"email": "nobody@example.com"})
+    assert known.status_code == unknown.status_code == 302                     # same answer either way
+    adm = login(app, ADMIN[0], ADMIN[1])
+    st = adm.get("/api/state").get_json()
+    rohan = next(a for a in st["affiliates"] if a["email"] == PARTNER)
+    assert [r["affiliateId"] for r in st["resetRequests"]] == [rohan["id"]]
+    act(adm, "affiliate.resetLink", {"id": rohan["id"]})                        # admin answers it
+    assert adm.get("/api/state").get_json()["resetRequests"] == []
+    for _ in range(5):                                                         # rate limit: 3 an hour
+        form_post(c, "/forgot-password", {"email": PARTNER})
+    assert len(adm.get("/api/state").get_json()["resetRequests"]) == 1
+
+
+def test_reset_link_sets_new_password_once(app):
+    path = admin_reset_link(app)
+    c = app.test_client()
+    assert "Choose a new password" in c.get("/" + path).get_data(as_text=True)
+    r = form_post(c, "/" + path, {"password": "short", "confirm": "short"})
+    assert r.status_code == 200 and "at least 8" in r.get_data(as_text=True)
+    r = form_post(c, "/" + path, {"password": "Brand#New99", "confirm": "Other#New99"})
+    assert "match" in r.get_data(as_text=True)
+    r = form_post(c, "/" + path, {"password": "Brand#New99", "confirm": "Brand#New99"})
+    assert r.status_code == 302 and r.headers["Location"] == "/login"
+    assert post_login(app.test_client(), "/login", PARTNER, "Brand#New99").status_code == 302       # new works
+    assert post_login(app.test_client(), "/login", PARTNER, SAMPLE_PASSWORD).status_code == 200     # old doesn't
+    assert app.test_client().get("/" + path).status_code == 404                                     # link used up
+
+
+def test_saving_a_new_password_cancels_other_reset_links(app):
+    first, second = admin_reset_link(app), admin_reset_link(app)
+    c = app.test_client()
+    assert form_post(c, "/" + second, {"password": "Brand#New99", "confirm": "Brand#New99"}).status_code == 302
+    assert app.test_client().get("/" + first).status_code == 404
+    assert app.test_client().get("/reset-password/not-a-real-token").status_code == 404
+
+
+def test_partner_changing_password_in_account_works_for_next_sign_in(app):
+    c = login(app, PARTNER, SAMPLE_PASSWORD)
+    me = c.get("/api/state").get_json()["affiliates"][0]
+    assert act(c, "account.update", {**me, "password": "Changed#123", "confirm": "Changed#123"}).get_json()["ok"]
+    assert post_login(app.test_client(), "/login", PARTNER, "Changed#123").status_code == 302
+    assert post_login(app.test_client(), "/login", PARTNER, SAMPLE_PASSWORD).status_code == 200

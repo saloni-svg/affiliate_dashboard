@@ -17,7 +17,8 @@ const fmtDate = d => { if (!d) return '—'; const [y, m, dd] = d.slice(0, 10).s
 const fmtTs = t => { const d = new Date(t); return isNaN(d) ? '—' : d.toLocaleString('en-IN', {day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'}); };
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
 const mask = s => s ? '•••• ' + String(s).slice(-4) : '—';
-const PILL = {active:'ok',approved:'ok',paid:'ok',Paid:'ok',Approved:'info',pending:'warn','Pending approval':'warn',Provisional:'info',processing:'info',Processing:'info',suspended:'bad',rejected:'bad',failed:'bad',Failed:'bad',reversed:'bad',Reversed:'bad',inactive:'',refund:'bad','Awaiting payout':'warn',Unpaid:'warn','Partly paid':'info'};
+const PILL = {active:'ok',approved:'ok',paid:'ok',Paid:'ok',Approved:'info',pending:'warn','Pending approval':'warn',Provisional:'info',processing:'info',Processing:'info',suspended:'bad',rejected:'bad',failed:'bad',Failed:'bad',reversed:'bad',Reversed:'bad',inactive:'',refund:'bad','Awaiting payout':'warn',Unpaid:'warn','Partly paid':'info','Password reset requested':'warn'};
+const resetReq = id => (S.resetRequests || []).find(r => r.affiliateId === id);
 const pill = s => `<span class="pill ${PILL[s] ?? ''}">${esc(cap(String(s)))}</span>`;
 const CSRF = document.querySelector('meta[name=csrf]').content;
 
@@ -83,7 +84,7 @@ async function api(name, body = {}) {
     if (r.status === 401) { location.href = document.body.dataset.login || '/login'; return false; }
     const j = await r.json();
     if (!j.ok) { toast(j.error || 'Something went wrong.'); return false; }
-    S = j.state; render(); if (j.message) toast(j.message); return true;
+    S = j.state; render(); if (j.message) toast(j.message); return j;
   } catch (e) { toast('Could not reach the server. Check your connection and try again.'); return false; }
 }
 async function loadState() {
@@ -302,13 +303,13 @@ overview() {
   <div class="kpi"><small>${MN[+cm.slice(5) - 1]} revenue so far</small><b>${lakh(cur.reduce((s, c) => s + c.rev, 0))}</b><span>provisional</span></div>
   <div class="kpi"><small>Commission due</small><b>${lakh(due)}</b><span>pending + approved, unpaid</span></div></div>
   <div class="grid g2"><div class="panel"><h3>Referred revenue &amp; commission by month</h3><p class="sub" style="margin:0 0 6px">All affiliates · % = commission as a share of revenue · faded bars = current month, provisional</p>${chartBox('admChart', prog)}</div>
-  <div class="panel"><h3>Needs your attention</h3>${attention(pl(pendApps, 'affiliate application'), '', 'affiliates')}${attention(pl(pendLeads, 'referral submission'), '', 'referrals')}${attention(pl(pendSt, 'statement') + ' to approve', '', 'commissions')}${attention(`${mLabel(lm)} payouts due by <b>${fmtDate(businessDaysAfter(lm, S.settings.payoutDays))}</b>`, '', 'payouts', 'Payouts', true)}</div></div>
+  <div class="panel"><h3>Needs your attention</h3>${S.resetRequests.length ? attention(pl(S.resetRequests.length, 'password reset request'), '', 'affiliates', 'Send link') : ''}${attention(pl(pendApps, 'affiliate application'), '', 'affiliates')}${attention(pl(pendLeads, 'referral submission'), '', 'referrals')}${attention(pl(pendSt, 'statement') + ' to approve', '', 'commissions')}${attention(`${mLabel(lm)} payouts due by <b>${fmtDate(businessDaysAfter(lm, S.settings.payoutDays))}</b>`, '', 'payouts', 'Payouts', true)}</div></div>
   <div class="panel"><h3>Affiliates this month (provisional)</h3>${affTable(cm)}</div>`;
 },
 affiliates() {
   const f = view.af || 'all'; const list = S.affiliates.filter(a => f === 'all' || a.status === f);
   return `<div class="head"><div><h1>Affiliates</h1><p>Add, edit, approve, suspend or reactivate affiliates, and open any affiliate's full performance.</p></div><div class="row"><select data-chg="af" aria-label="Status filter">${['all','active','pending','suspended','rejected'].map(x => `<option value="${x}" ${x === f ? 'selected' : ''}>${cap(x)}</option>`).join('')}</select><button class="btn p" data-act="addAff">Add affiliate</button></div></div>
-  <div class="panel"><div class="scroll"><table class="stack"><thead><tr><th>Affiliate</th><th>Code</th><th>Status</th><th>Joined</th><th class="num">Clients</th><th class="num">Lifetime revenue</th><th class="num">Lifetime commission</th><th></th></tr></thead><tbody>${list.map(a => { const s = summary(a.id); const id = esc(a.id); return `<tr><td><button class="btn g s" style="padding:0;min-height:0" data-act="affDetail" data-id="${id}"><b>${esc(a.name)}</b></button><div class="sub">${esc(a.email)}</div>${a.note ? `<div class="sub">${esc(a.note)}</div>` : ''}</td><td>${esc(a.code)}</td><td>${pill(a.status)}</td><td>${fmtDate(a.joined)}</td><td class="num">${clientsOf(a.id).length}</td><td class="num">${inr(s.rev)}</td><td class="num">${inr(s.life)}</td><td><div class="row">${a.status === 'pending' ? `<button class="btn s p" data-act="affSet" data-id="${id}" data-s="active">Approve</button><button class="btn s" data-act="affSet" data-id="${id}" data-s="rejected">Reject</button>` : a.status === 'active' ? `<button class="btn s" data-act="affSet" data-id="${id}" data-s="suspended">Suspend</button>` : `<button class="btn s" data-act="affSet" data-id="${id}" data-s="active">Reactivate</button>`}<button class="btn s" data-act="editAff" data-id="${id}">Edit</button><button class="btn s" data-act="viewAs" data-id="${id}">Open portal</button></div></td></tr>`; }).join('') || '<tr><td colspan="8" class="empty">No affiliates with this status.</td></tr>'}</tbody></table></div></div>`;
+  <div class="panel"><div class="scroll"><table class="stack"><thead><tr><th>Affiliate</th><th>Code</th><th>Status</th><th>Joined</th><th class="num">Clients</th><th class="num">Lifetime revenue</th><th class="num">Lifetime commission</th><th></th></tr></thead><tbody>${list.map(a => { const s = summary(a.id); const id = esc(a.id); return `<tr><td><button class="btn g s" style="padding:0;min-height:0" data-act="affDetail" data-id="${id}"><b>${esc(a.name)}</b></button><div class="sub">${esc(a.email)}</div>${a.note ? `<div class="sub">${esc(a.note)}</div>` : ''}${resetReq(a.id) ? `<div style="margin-top:4px">${pill('Password reset requested')}</div>` : ''}</td><td>${esc(a.code)}</td><td>${pill(a.status)}</td><td>${fmtDate(a.joined)}</td><td class="num">${clientsOf(a.id).length}</td><td class="num">${inr(s.rev)}</td><td class="num">${inr(s.life)}</td><td><div class="row">${a.status === 'pending' ? `<button class="btn s p" data-act="affSet" data-id="${id}" data-s="active">Approve</button><button class="btn s" data-act="affSet" data-id="${id}" data-s="rejected">Reject</button>` : a.status === 'active' ? `<button class="btn s" data-act="affSet" data-id="${id}" data-s="suspended">Suspend</button>` : `<button class="btn s" data-act="affSet" data-id="${id}" data-s="active">Reactivate</button>`}<button class="btn s" data-act="editAff" data-id="${id}">Edit</button>${a.status !== 'rejected' ? `<button class="btn s ${resetReq(a.id) ? 'p' : ''}" data-act="resetLink" data-id="${id}">Reset link</button>` : ''}<button class="btn s" data-act="viewAs" data-id="${id}">Open portal</button></div></td></tr>`; }).join('') || '<tr><td colspan="8" class="empty">No affiliates with this status.</td></tr>'}</tbody></table></div></div>`;
 },
 referrals() {
   return `<div class="head"><div><h1>Referrals and attribution</h1><p>Approve submitted leads, assign clients to affiliates and track every attribution change.</p></div><button class="btn p" data-act="addClient">Add client</button></div>
@@ -413,6 +414,12 @@ const A = {
   close: closeModal,
   closeBg: (d, e) => { if (e.target.classList.contains('ov')) closeModal(); },
   copy: d => copy(d.t),
+  resetLink: d => { const a = aff(d.id); const req = resetReq(a.id);
+    modal(`Password reset link for ${a.name}`, `<p>${req ? `${esc(a.name)} asked to reset their password on ${fmtTs(req.at)}. ` : ''}This creates a one-time link where they choose a new password. It works for 24 hours. Once they save a new password, any older links stop working.</p>
+      ${S.emailOn ? `<label class="row" style="gap:8px"><input type="checkbox" name="email" checked style="width:auto;min-height:0"> Email it to ${esc(a.email)}</label>` : `<p class="sub">Email isn't set up on this server, so you'll get the link to copy and send to ${esc(a.email)} yourself (email, WhatsApp, etc.).</p>`}`,
+      'Create link', async f => { const j = await api('affiliate.resetLink', {id: a.id, email: f.email === 'on'}); if (!j) return false;
+        if (j.link) setTimeout(() => modal('Send this link to ' + a.name, `<p>Send this to <b>${esc(j.email)}</b>. It works once, for ${j.hours} hours.</p><div class="link"><code style="word-break:break-all">${esc(j.link)}</code><button type="button" class="btn p" data-act="copy" data-t="${esc(j.link)}">Copy link</button></div><p class="sub">For security, this link is shown only now. If it gets lost, create a new one.</p>`), 0);
+        return true; }); },
   exitPreview: () => { view.role = 'admin'; view.tab = 'overview'; render(); scrollTo(0, 0); },
   viewAs: d => { view.role = d.id; view.tab = 'overview'; closeModal(); render(); scrollTo(0, 0); },
   loadSample: () => modal('Load sample data?', '<p>This replaces every affiliate, client, payment, statement and payout with a sample program of 5 affiliates, 12 clients and six months of payments. Admin logins are kept.</p>', 'Load sample', () => { view.role = 'admin'; return api('data.sample'); }),

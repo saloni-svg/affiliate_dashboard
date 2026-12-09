@@ -12,9 +12,10 @@ import json
 import re
 from datetime import date
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import resets
 import seed
 import timeutil
 from auth import check_csrf, current_user, refresh_user, who_label
@@ -126,6 +127,8 @@ def build_state(conn, u) -> dict:
         "settings": get_settings(conn), "services": SERVICES,
         "affiliates": affiliates, "clients": clients, "leads": leads, "payments": payments,
         "payouts": payouts, "audit": log, "months": ledger.months(), "curMonth": ledger.cur, "calcs": calcs,
+        "resetRequests": resets.waiting_for_admin(conn) if u["role"] == "admin" else [],
+        "emailOn": resets.email_enabled(),
     }
 
 
@@ -160,7 +163,10 @@ def run_action(name):
     except IntegrityError:
         conn.rollback()
         return jsonify(ok=False, error="That conflicts with an existing record (duplicate email, code or reference)."), 400
-    return jsonify(ok=True, message=message, state=build_state(conn, refresh_user()))
+    extra = {}
+    if isinstance(message, dict):                  # an action can hand extra data back, e.g. a reset link
+        extra, message = message, message.pop("message", None)
+    return jsonify(ok=True, message=message, state=build_state(conn, refresh_user()), **extra)
 
 
 # ---------------------------------------------------------------- affiliates
@@ -224,6 +230,8 @@ def save_password(conn, affiliate_id, d, required: bool):
     if "confirm" in d and d.get("confirm") != pw:
         raise ActionError("Passwords don't match.")
     conn.execute("UPDATE users SET password_hash = ? WHERE affiliate_id = ?", (generate_password_hash(pw), affiliate_id))
+    for r in conn.execute("SELECT id FROM users WHERE affiliate_id = ?", (affiliate_id,)).fetchall():
+        resets.close_all(conn, r["id"])             # old reset links stop working
     return True
 
 
@@ -280,6 +288,26 @@ def affiliate_status(conn, u, d):
     conn.execute("UPDATE affiliates SET status = ? WHERE id = ?", (new, a["id"]))
     verb = {"active": "approved" if a["status"] == "pending" else "reactivated"}.get(new, new)
     audit(conn, who_label(u), f"Affiliate {verb}", a["name"] + (f" — {reason}" if reason else ""))
+
+
+@action("affiliate.resetLink")
+def affiliate_reset_link(conn, u, d):
+    """Create a password reset link for a partner; the admin sends it to them (or it's emailed)."""
+    a = must(conn, "affiliates", d.get("id"), "Affiliate")
+    if a["status"] == "rejected":
+        raise ActionError("Rejected affiliates can't sign in, so they can't reset a password.")
+    user = one(conn, "SELECT id, email FROM users WHERE affiliate_id = ?", a["id"])
+    if not user:
+        raise ActionError("This affiliate has no sign-in account.")
+    token = resets.create(conn, user["id"], "admin")
+    resets.answered_by_admin(conn, user["id"])
+    link = current_app.reset_link(token)
+    sent = bool(d.get("email")) and resets.send_link(user["email"], a["name"], link)
+    if sent:
+        resets.mark_emailed(conn, token)
+    audit(conn, who_label(u), "Password reset link created", f"{a['name']} — " + ("emailed to " + user["email"] if sent else "to send by hand"))
+    return {"message": f"Reset link emailed to {user['email']}." if sent else None, "link": None if sent else link,
+            "hours": resets.ADMIN_HOURS, "email": user["email"]}
 
 
 @action("affiliate.delete")

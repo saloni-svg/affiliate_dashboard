@@ -33,6 +33,18 @@ CREATE TABLE IF NOT EXISTS users (
     created_at    TEXT NOT NULL
 );
 
+-- Partner password-reset links. Only a hash of each link's token is stored.
+CREATE TABLE IF NOT EXISTS password_resets (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash  TEXT NOT NULL UNIQUE,
+    source      TEXT NOT NULL CHECK (source IN ('self','admin')),  -- partner asked / admin created
+    emailed     INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL,
+    used_at     TEXT
+);
+
 CREATE TABLE IF NOT EXISTS clients (
     id           TEXT PRIMARY KEY,
     name         TEXT NOT NULL,

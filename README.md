@@ -81,6 +81,9 @@ To start with an empty program instead, set `LOAD_SAMPLE=0` before the first run
 | `SECRET_KEY` | random, saved in `backend/instance/secret_key` | Signs login sessions |
 | `PORT` / `HOST` | `5000` / `127.0.0.1` | Where `python backend/app.py` listens |
 | `SESSION_COOKIE_SECURE` | `0` | Set to `1` when the site is served over HTTPS |
+| `SMTP_HOST` / `SMTP_PORT` | not set / `465` | Mail server for password-reset emails (e.g. `smtp.hostinger.com`). Port 465 uses SSL; 587 uses STARTTLS |
+| `SMTP_USER` / `SMTP_PASSWORD` | not set | Login for that mail server |
+| `SMTP_FROM` | same as `SMTP_USER` | Sender address on reset emails, e.g. `partners@digitalryze.com` |
 
 Example (macOS/Linux): `LOAD_SAMPLE=0 ADMIN_PASSWORD='Str0ng!Pass' python backend/app.py`
 Example (Windows PowerShell): `$env:LOAD_SAMPLE="0"; python backend/app.py`
@@ -176,8 +179,19 @@ files, so SQLite is only for running on your own computer.
 **Other hosts.** Any server works too: `waitress-serve --port=8000 backend.wsgi:app` or `gunicorn -w 2 -b 0.0.0.0:8000 backend.wsgi:app` (from the project folder)
 behind HTTPS with `SESSION_COOKIE_SECURE=1`, with either `DATABASE_URL` or a backed-up `backend/instance/portal.db`.
 
+## Forgotten passwords
+
+Partners click **Forgot password?** on the sign-in page and enter their email. They get a one-time link
+to choose a new password (it works for 60 minutes); the old password stops working as soon as the new one is saved.
+
+- **With email set up** (`SMTP_*` settings above), the link is emailed automatically.
+- **Without email**, the request appears under **Needs your attention** in the admin console. Click **Send link**,
+  then **Reset link** next to the partner, and send them the link it shows (it works for 24 hours).
+
+Admins can also create a reset link for any partner at any time from **Affiliates → Reset link**.
+
 ## Not included yet
 
-- Emails, such as "your statement is approved" or password-reset links. Admins can reset an affiliate's password from **Edit** in the meantime.
+- Emails other than password-reset links, such as "your statement is approved".
 - Automatic import from your billing or CRM system. Use **Revenue → Import CSV** for now.
 - Click tracking on the referral link itself: `?ref=CODE` is shown, but your website has to record it.
