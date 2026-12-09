@@ -46,7 +46,7 @@ main{padding:clamp(20px,3vw,40px) max(4vw,16px) 64px;max-width:1320px;margin:0 a
 table{width:100%;border-collapse:collapse;font-size:15px}
 th{font-weight:600;color:var(--mute);font-size:13px;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
 td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
-tr:last-child td{border-bottom:0}tfoot td{font-weight:700;border-top:2px solid var(--line)}
+tr:last-child td,tr:last-child th{border-bottom:0}tfoot td{font-weight:700;border-top:2px solid var(--line)}
 .pill{display:inline-block;font-size:12.5px;font-weight:600;padding:2px 10px;border-radius:99px;white-space:nowrap;background:var(--soft);color:var(--mute)}
 .pill.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 13%,transparent)}
 .pill.warn{color:var(--warn);background:color-mix(in srgb,var(--warn) 15%,transparent)}
@@ -78,7 +78,7 @@ a{color:var(--acc2)}
 .link{display:flex;gap:8px;flex-wrap:wrap}.link code{flex:1 1 220px;padding:11px 12px;border:1px dashed var(--line);border-radius:10px;background:var(--soft);overflow-wrap:anywhere;font-size:14px}
 .ov{position:fixed;inset:0;background:rgba(5,10,30,.55);display:grid;place-items:center;padding:16px;z-index:20}
 .dlg{background:var(--panel);color:var(--ink);border-radius:16px;width:min(620px,100%);max-height:calc(100vh - 32px);overflow:auto;padding:22px}
-.dlg h2{margin-bottom:14px}.dlg .act{display:flex;gap:10px;justify-content:flex-end;margin-top:8px;flex-wrap:wrap}
+.dlg h2{margin-bottom:14px}.dlg-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.dlg-x{flex:none;margin:-6px -8px 0 0;width:36px;height:36px;border:0;border-radius:10px;background:none;color:var(--mute);font-size:28px;line-height:1;cursor:pointer}.dlg-x:hover{background:var(--soft);color:var(--ink)}.dlg .act{display:flex;gap:10px;justify-content:flex-end;margin-top:8px;flex-wrap:wrap}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--band);color:#fff;padding:12px 18px;border-radius:10px;z-index:30;box-shadow:0 8px 30px rgba(0,0,0,.3);max-width:90vw}
 .calc{background:var(--soft);border-radius:10px;padding:12px 14px;margin-bottom:12px;font-size:14px}
 .calc b{font-size:18px}
