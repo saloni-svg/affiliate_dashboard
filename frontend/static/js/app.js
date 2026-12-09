@@ -222,7 +222,7 @@ overview(a) {
 clients(a) {
   const ms = months(); const m = view.month && ms.includes(view.month) ? view.month : curMonth(); const c = calc(a.id, m);
   const cs = view.cs || 'all';
-  return `<div class="head"><div><h1>My referrals</h1><p>Every client attributed to you. Commission for each client is that client's eligible revenue × your tier rate for the month (${c.rate}% in ${mLabel(m)}). “To date” columns add up every month since the client was referred.</p></div><div class="row"><input type="text" placeholder="Search clients" value="${esc(view.cq || '')}" data-chg="cq" style="max-width:220px" aria-label="Search clients"><select data-chg="cs" aria-label="Client status">${['all','active','inactive'].map(x => `<option value="${x}" ${x === cs ? 'selected' : ''}>${x === 'all' ? 'All statuses' : cap(x)}</option>`).join('')}</select>${monthSel('month', m, ms)}</div></div>
+  return `<div class="head"><div><h1>My referrals</h1><p>Every client attributed to you. Commission for each client is that client's eligible revenue × your tier rate for the month (${c.rate}% in ${mLabel(m)}). “To date” columns add up every month since the client was referred.</p></div><div class="row"><input type="text" placeholder="Search clients" value="${esc(view.cq || '')}" data-chg="cq" style="max-width:220px" aria-label="Search clients"><select data-chg="cs" aria-label="Client status">${['all','active','inactive'].map(x => `<option value="${x}" ${x === cs ? 'selected' : ''}>${x === 'all' ? 'All status' : cap(x)}</option>`).join('')}</select>${monthSel('month', m, ms)}</div></div>
   <div class="panel">${perClient(a.id, m, 0, {q: view.cq, status: cs})}</div>${leadsTable(S.leads.filter(l => l.affiliateId === a.id && l.status !== 'approved'), false)}`;
 },
 earnings(a) {
