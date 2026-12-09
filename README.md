@@ -105,7 +105,7 @@ TEST_DATABASE_URL=postgresql://... python -m pytest -q   # same tests against an
 ```
 drz-affiliate-portal/
 ├── backend/                Python / Flask server
-│   ├── app.py              Flask app: partner (/) and /admin dashboards, their sign-in pages, sign-out, "apply" page
+│   ├── app.py              Flask app: partner (/) and /admin dashboards, their sign-in pages, sign-out, password resets
 │   ├── api.py              JSON API: /api/state and every action, with role checks and validation
 │   ├── commission.py       Commission engine (tiers, monthly statements, rounding, payout dates)
 │   ├── services.py         Shared database operations (ledger, approvals, audit log)
@@ -120,7 +120,7 @@ drz-affiliate-portal/
 │   ├── instance/           Local SQLite database and secret key (not committed to git)
 │   └── tests/              pytest tests
 ├── frontend/               What the browser gets
-│   ├── templates/          login.html, apply.html, app.html (HTML pages, filled in by Flask)
+│   ├── templates/          login.html, forgot.html, reset.html, app.html (HTML pages, filled in by Flask)
 │   └── static/             css/style.css, js/app.js (the dashboards' screens), img/ (logos, favicon)
 ├── requirements.txt        Python packages
 ├── pyproject.toml, vercel.json, .python-version, .vercelignore   Vercel settings

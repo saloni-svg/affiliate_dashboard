@@ -107,7 +107,7 @@ def test_partner_and_admin_addresses_are_separate(app):
     assert anon.get("/partner").headers["Location"] == "/"                 # old addresses still work
     assert anon.get("/partner/login").headers["Location"] == "/login"
     assert anon.get("/admin").headers["Location"].startswith("/admin/login")
-    assert "Apply to the affiliate program" in anon.get("/login").get_data(as_text=True)
+    assert "Apply to the affiliate program" not in anon.get("/login").get_data(as_text=True)
     assert "Apply to the affiliate program" not in anon.get("/admin/login").get_data(as_text=True)
 
     aff = login(app, "rohan.mehta@example.com", SAMPLE_PASSWORD)
@@ -213,16 +213,13 @@ def test_monthly_workflow_payment_approve_payout(app):
     assert r.status_code == 400
 
 
-def test_apply_creates_pending_affiliate(app):
+def test_no_public_sign_up(app):
+    """Only admins create partner accounts: the old apply address just goes to sign-in."""
     c = app.test_client()
-    token = re.search(r'name="csrf" value="([^"]+)"', c.get("/apply").get_data(as_text=True)).group(1)
-    r = c.post("/apply", data={"name": "New Person", "email": "new@example.com", "password": "Secret@123", "csrf": token})
-    assert r.status_code == 302
-    nc = login(app, "new@example.com", "Secret@123")
-    s = nc.get("/api/state").get_json()
-    assert s["affiliates"][0]["status"] == "pending"
-    r = act(nc, "lead.submit", {"company": "X", "contact": "Y"})
-    assert r.status_code == 400   # pending affiliates can't submit leads yet
+    assert "/apply" not in c.get("/login").get_data(as_text=True)
+    assert c.get("/apply").headers["Location"] == "/login"
+    assert c.post("/apply", data={"name": "New Person", "email": "new@example.com", "password": "Secret@123"}).status_code == 302
+    assert post_login(app.test_client(), "/login", "new@example.com", "Secret@123").status_code == 200   # no account made
 
 
 # ---------------------------------------------------------------- forgot / reset password

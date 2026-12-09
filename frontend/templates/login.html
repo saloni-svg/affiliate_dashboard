@@ -19,8 +19,5 @@
   <label class="f">Password<input type="password" name="password" required autocomplete="current-password"></label>
   <p class="forgot"><a href="{{ url_for('admin_forgot_password' if team else 'forgot_password') }}">Forgot password?</a></p>
   <button class="btn p" style="width:100%">Sign in</button>
-  {% if not team %}
-  <p class="alt">Not a partner yet? <a href="{{ url_for('apply') }}">Apply to the affiliate program</a></p>
-  {% endif %}
 </form>
 {% endblock %}

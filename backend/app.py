@@ -3,23 +3,18 @@
 Run:  python backend/app.py      then open http://127.0.0.1:5000
 """
 import os
-import re
-import secrets
 
 from flask import Flask, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import resets
 import seed
-import timeutil
 from api import bp as api_bp
 from auth import (check_csrf, csrf_token, current_user, home_url, login_url, request_portal, role_required,
                   sign_in_session, sign_out_session)
 from config import DEFAULT_ADMIN_PASSWORD, FRONTEND_DIR, INSTANCE_DIR, ON_VERCEL, Config
-from db import close_db, get_db, init_schema, lock_for_setup, now_iso
-from services import audit, new_id
-
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+from db import close_db, get_db, init_schema, lock_for_setup
+from services import audit
 
 
 def create_app(overrides: dict | None = None) -> Flask:
@@ -200,36 +195,8 @@ def create_app(overrides: dict | None = None) -> Flask:
 
     @app.route("/apply", methods=["GET", "POST"])
     def apply():
-        """Public application form: creates a pending affiliate the admin can approve."""
-        form = request.form
-        if request.method == "POST":
-            name, email = form.get("name", "").strip(), form.get("email", "").strip().lower()
-            pw = form.get("password", "")
-            db = get_db()
-            error = None
-            if not name or not EMAIL_RE.match(email):
-                error = "Enter your name and a valid email."
-            elif len(pw) < 8:
-                error = "Choose a password of at least 8 characters."
-            elif db.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone() or \
-                    db.execute("SELECT 1 FROM affiliates WHERE lower(email) = ?", (email,)).fetchone():
-                error = "An account with this email already exists. Sign in instead."
-            if error:
-                flash(error)
-                return render_template("apply.html", form=form)
-            aid = new_id("a")
-            code = "AFF" + secrets.token_hex(3).upper()
-            db.execute("""INSERT INTO affiliates(id, name, email, phone, code, status, joined, note)
-                          VALUES (?,?,?,?,?, 'pending', ?, ?)""",
-                       (aid, name[:60], email, form.get("phone", "").strip()[:20], code, timeutil.today().isoformat(),
-                        form.get("about", "").strip()[:300]))
-            db.execute("INSERT INTO users(email, password_hash, role, affiliate_id, created_at) VALUES (?,?, 'affiliate', ?, ?)",
-                       (email, generate_password_hash(pw), aid, now_iso()))
-            audit(db, "System", "Application received", f"{name} applied to the affiliate program")
-            db.commit()
-            flash("Application received. Sign in any time to check its status.")
-            return redirect(url_for("partner_login"))
-        return render_template("apply.html", form={})
+        """The portal is only for existing affiliates; admins create their accounts. Old links land on sign-in."""
+        return redirect(url_for("partner_login"))
 
     return app
 
