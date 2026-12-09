@@ -127,7 +127,7 @@ def build_state(conn, u) -> dict:
         "settings": get_settings(conn), "services": SERVICES,
         "affiliates": affiliates, "clients": clients, "leads": leads, "payments": payments,
         "payouts": payouts, "audit": log, "months": ledger.months(), "curMonth": ledger.cur, "calcs": calcs,
-        "resetRequests": resets.waiting_for_admin(conn) if u["role"] == "admin" else [],
+        "resetRequests": [r for r in resets.waiting_for_admin(conn) if r["userId"] != u["id"]] if u["role"] == "admin" else [],
         "emailOn": resets.email_enabled(),
     }
 
@@ -301,11 +301,30 @@ def affiliate_reset_link(conn, u, d):
         raise ActionError("This affiliate has no sign-in account.")
     token = resets.create(conn, user["id"], "admin")
     resets.answered_by_admin(conn, user["id"])
-    link = current_app.reset_link(token)
-    sent = bool(d.get("email")) and resets.send_link(user["email"], a["name"], link)
+    link = current_app.reset_link(token, "affiliate")
+    sent = bool(d.get("email")) and resets.send_link(user["email"], a["name"], link, by_admin=True)
     if sent:
         resets.mark_emailed(conn, token)
     audit(conn, who_label(u), "Password reset link created", f"{a['name']} — " + ("emailed to " + user["email"] if sent else "to send by hand"))
+    return {"message": f"Reset link emailed to {user['email']}." if sent else None, "link": None if sent else link,
+            "hours": resets.ADMIN_HOURS, "email": user["email"]}
+
+
+@action("admin.resetLink")
+def admin_reset_link(conn, u, d):
+    """Create a password reset link for another admin who asked for one."""
+    user = one(conn, "SELECT id, email, role FROM users WHERE id = ?", d.get("userId"))
+    if not user or user["role"] != "admin":
+        raise ActionError("Admin account not found.")
+    if user["id"] == u["id"]:
+        raise ActionError("To change your own password, use Settings → Your admin password.")
+    token = resets.create(conn, user["id"], "admin")
+    resets.answered_by_admin(conn, user["id"])
+    link = current_app.reset_link(token, "admin")
+    sent = bool(d.get("email")) and resets.send_link(user["email"], "", link, team=True, by_admin=True)
+    if sent:
+        resets.mark_emailed(conn, token)
+    audit(conn, who_label(u), "Password reset link created", f"Admin {user['email']} — " + ("emailed" if sent else "to send by hand"))
     return {"message": f"Reset link emailed to {user['email']}." if sent else None, "link": None if sent else link,
             "hours": resets.ADMIN_HOURS, "email": user["email"]}
 

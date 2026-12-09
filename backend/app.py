@@ -121,37 +121,61 @@ def create_app(overrides: dict | None = None) -> Flask:
         sign_out_session(role)
         return redirect(login_url(role))
 
+    # Forgotten passwords: partners at /forgot-password, the team at /admin/forgot-password.
     @app.route("/forgot-password", methods=["GET", "POST"])
     def forgot_password():
-        """Partner asks for a reset link. The answer is the same whether or not the email has an
-        account, so the form can't be used to find out who is a partner."""
+        return forgot("affiliate")
+
+    @app.route("/admin/forgot-password", methods=["GET", "POST"])
+    def admin_forgot_password():
+        return forgot("admin")
+
+    @app.route("/reset-password/<token>", methods=["GET", "POST"])
+    def reset_password(token):
+        return reset("affiliate", token)
+
+    @app.route("/admin/reset-password/<token>", methods=["GET", "POST"])
+    def admin_reset_password(token):
+        return reset("admin", token)
+
+    def forgot(role):
+        """Ask for a reset link. The answer is the same whether or not the email has an account,
+        so the form can't be used to find out who has one."""
+        team = role == "admin"
         if request.method == "POST":
             email = request.form.get("email", "").strip().lower()
             db = get_db()
             row = db.execute(
-                """SELECT u.id, u.email, a.name, a.status FROM users u JOIN affiliates a ON a.id = u.affiliate_id
-                   WHERE u.email = ? AND u.role = 'affiliate'""", (email,)).fetchone()
+                """SELECT u.id, u.email, a.name, a.status FROM users u LEFT JOIN affiliates a ON a.id = u.affiliate_id
+                   WHERE u.email = ? AND u.role = ?""", (email, role)).fetchone()
             if row and row["status"] != "rejected" and resets.recent_requests(db, row["id"]) < resets.MAX_REQUESTS_PER_HOUR:
                 token = resets.create(db, row["id"], "self")
                 db.commit()                                   # save the link before the (slow) email
-                sent = resets.send_link(row["email"], row["name"], reset_link(token))
+                sent = resets.send_link(row["email"], row["name"], reset_link(token, role), team)
                 if sent:
                     resets.mark_emailed(db, token)
+                who = f"Admin {row['email']}" if team else f"{row['name']} ({row['email']})"
                 audit(db, "System", "Password reset requested",
-                      f"{row['name']} ({row['email']}) — " + ("link emailed" if sent else "waiting for an admin to send a link"))
+                      f"{who} — " + ("link emailed" if sent else "waiting for an admin to send a link"))
                 db.commit()
-            flash("If that email belongs to a partner account, a password reset link is on its way. "
-                  + (f"It works for {resets.EMAIL_MINUTES} minutes. " if resets.email_enabled() else "")
-                  + "If it doesn't arrive, the DigitalRyze partner team can send you one.")
-            return redirect(url_for("partner_login"))
-        return render_template("forgot.html", email_on=resets.email_enabled())
+            if team:
+                tail = ("If it doesn't arrive, ask another DigitalRyze admin to send you one." if resets.email_enabled() else
+                        "Another DigitalRyze admin can send you the link from the admin console. If you're the only admin, "
+                        "set a new password with: python backend/seed.py --set-password EMAIL NEWPASSWORD")
+            else:
+                tail = "If it doesn't arrive, the DigitalRyze partner team can send you one."
+            flash(("If that email belongs to a team account, a password reset link is on its way. " if team else
+                   "If that email belongs to a partner account, a password reset link is on its way. ")
+                  + (f"It works for {resets.EMAIL_MINUTES} minutes. " if resets.email_enabled() else "") + tail)
+            return redirect(login_url(role))
+        return render_template("forgot.html", team=team, email_on=resets.email_enabled())
 
-    @app.route("/reset-password/<token>", methods=["GET", "POST"])
-    def reset_password(token):
+    def reset(role, token):
         db = get_db()
         found = resets.find(db, token)
-        if not found:
-            return render_template("reset.html", invalid=True), 404
+        team = role == "admin"
+        if not found or found["role"] != role:
+            return render_template("reset.html", team=team, invalid=True), 404
         if request.method == "POST":
             pw, confirm = request.form.get("password", ""), request.form.get("confirm", "")
             if len(pw) < 8:
@@ -161,15 +185,17 @@ def create_app(overrides: dict | None = None) -> Flask:
             else:
                 db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (generate_password_hash(pw), found["user_id"]))
                 resets.close_all(db, found["user_id"])
-                audit(db, found["email"], "Password reset", "Partner set a new password with a reset link")
+                audit(db, f"Admin ({found['email']})" if team else found["email"], "Password reset",
+                      ("Admin" if team else "Partner") + " set a new password with a reset link")
                 db.commit()
-                sign_out_session("affiliate")
+                sign_out_session(role)
                 flash("Your password has been changed. Sign in with your new password.")
-                return redirect(url_for("partner_login"))
-        return render_template("reset.html", invalid=False, email=found["email"])
+                return redirect(login_url(role))
+        return render_template("reset.html", team=team, invalid=False, email=found["email"])
 
-    def reset_link(token):
-        return url_for("reset_password", token=token, _external=True, _scheme="https" if ON_VERCEL else request.scheme)
+    def reset_link(token, role="affiliate"):
+        return url_for("admin_reset_password" if role == "admin" else "reset_password", token=token,
+                       _external=True, _scheme="https" if ON_VERCEL else request.scheme)
     app.reset_link = reset_link
 
     @app.route("/apply", methods=["GET", "POST"])

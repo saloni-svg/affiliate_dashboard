@@ -1,12 +1,21 @@
 {% extends "_auth_layout.html" %}
-{% block title %}Choose a new password · DigitalRyze Partner Portal{% endblock %}
+{% block title %}Choose a new password · DigitalRyze {{ "Admin Console" if team else "Partner Portal" }}{% endblock %}
+{% block portal %}{{ "Admin Console" if team else "Partner Portal" }}{% endblock %}
+{% block pitch %}
+{% if team %}
+<h1>DigitalRyze Admin Console</h1>
+<p>Manage affiliates, referrals, client payments, commission statements and payouts.</p>
+{% else %}
+{{ super() }}
+{% endif %}
+{% endblock %}
 {% block form %}
 {% if invalid %}
 <div class="authbox">
   <h2>This link has expired</h2>
   <p class="mute">Password reset links work once and only for a limited time. Ask for a new one and use the latest link you receive.</p>
-  <a class="btn p" style="width:100%" href="{{ url_for('forgot_password') }}">Get a new link</a>
-  <p class="alt"><a href="{{ url_for('partner_login') }}">Back to sign in</a></p>
+  <a class="btn p" style="width:100%" href="{{ url_for('admin_forgot_password' if team else 'forgot_password') }}">Get a new link</a>
+  <p class="alt"><a href="{{ url_for('admin_login' if team else 'partner_login') }}">Back to sign in</a></p>
 </div>
 {% else %}
 <form method="post">

@@ -190,6 +190,15 @@ to choose a new password (it works for 60 minutes); the old password stops worki
 
 Admins can also create a reset link for any partner at any time from **Affiliates → Reset link**.
 
+**Admins** have the same **Forgot password?** link on the team sign-in page (`/admin/forgot-password`).
+With email set up, the link is emailed. Without email, the request appears under **Needs your attention**
+for the *other* admins, who click **Send link** and pass it on. If you are the only admin and email isn't
+set up, reset your password from a computer that can reach the database:
+
+```bash
+DATABASE_URL='postgresql://...' python backend/seed.py --set-password you@digitalryze.com 'NewPassword123'
+```
+
 ## Not included yet
 
 - Emails other than password-reset links, such as "your statement is approved".

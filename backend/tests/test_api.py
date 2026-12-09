@@ -245,7 +245,7 @@ def admin_reset_link(app, email=PARTNER):
 def test_partner_sign_in_page_links_to_forgot_password(app):
     c = app.test_client()
     assert "/forgot-password" in c.get("/login").get_data(as_text=True)
-    assert "/forgot-password" not in c.get("/admin/login").get_data(as_text=True)
+    assert "/admin/forgot-password" in c.get("/admin/login").get_data(as_text=True)
 
 
 def test_forgot_password_request_reaches_admin_without_revealing_accounts(app):
@@ -293,3 +293,43 @@ def test_partner_changing_password_in_account_works_for_next_sign_in(app):
     assert act(c, "account.update", {**me, "password": "Changed#123", "confirm": "Changed#123"}).get_json()["ok"]
     assert post_login(app.test_client(), "/login", PARTNER, "Changed#123").status_code == 302
     assert post_login(app.test_client(), "/login", PARTNER, SAMPLE_PASSWORD).status_code == 200
+
+
+def add_second_admin(app, email="second@test.local", pw="Second@12345"):
+    import seed
+    from db import get_db
+    with app.app_context():
+        seed.create_admin(get_db(), email, pw)
+        get_db().commit()
+    return email, pw
+
+
+def test_admin_forgot_password_reaches_other_admins_and_reset_works(app):
+    email, _ = add_second_admin(app)
+    c = app.test_client()
+    assert form_post(c, "/admin/forgot-password", {"email": email}).headers["Location"] == "/admin/login"
+    form_post(c, "/forgot-password", {"email": email})              # partner form ignores admin accounts
+    adm = login(app, ADMIN[0], ADMIN[1])
+    reqs = adm.get("/api/state").get_json()["resetRequests"]
+    assert [(r["role"], r["email"]) for r in reqs] == [("admin", email)]
+    j = act(adm, "admin.resetLink", {"userId": reqs[0]["userId"]}).get_json()
+    path = j["link"].split("://", 1)[1].split("/", 1)[1]
+    assert path.startswith("admin/reset-password/")
+    assert app.test_client().get("/" + path.replace("admin/", "", 1)).status_code == 404   # not on the partner page
+    r = form_post(app.test_client(), "/" + path, {"password": "Admin#New99", "confirm": "Admin#New99"})
+    assert r.status_code == 302 and r.headers["Location"] == "/admin/login"
+    assert post_login(app.test_client(), "/admin/login", email, "Admin#New99").status_code == 302
+    assert app.test_client().get("/" + path).status_code == 404
+
+
+def test_admin_cannot_make_reset_link_for_self_and_partners_cannot_at_all(app):
+    adm = login(app, ADMIN[0], ADMIN[1])
+    form_post(app.test_client(), "/admin/forgot-password", {"email": ADMIN[0]})
+    assert adm.get("/api/state").get_json()["resetRequests"] == []          # own request isn't shown to self
+    from db import get_db
+    with app.app_context():
+        me = get_db().execute("SELECT id FROM users WHERE email = ?", (ADMIN[0],)).fetchone()["id"]
+    assert act(adm, "admin.resetLink", {"userId": me}).status_code == 400
+    p = login(app, PARTNER, SAMPLE_PASSWORD)
+    assert act(p, "admin.resetLink", {"userId": me}).status_code == 403
+    assert act(p, "affiliate.resetLink", {"id": "a1"}).status_code == 403
