@@ -430,7 +430,8 @@ def is_locked(conn, client_id, month) -> bool:
                              WHERE c.id = ? AND s.month = ?""", client_id, month))
 
 
-def insert_payment(conn, client, typ, dt, ref, received, gst, ad, other, note):
+def payment_values(conn, typ, ref, received, gst, ad, other, skip_id=None):
+    """Check a payment's amounts and reference. Returns the signed (received, gst, ad, other, eligible)."""
     if received <= 0:
         raise ActionError("Amount received must be more than zero.")
     if min(gst, ad, other) < 0:
@@ -438,15 +439,20 @@ def insert_payment(conn, client, typ, dt, ref, received, gst, ad, other, note):
     eligible = r2(received - gst - ad - other)
     if eligible < 0:
         raise ActionError("GST, ad spend and pass-through exceed the amount received.")
-    if one(conn, "SELECT 1 FROM payments WHERE lower(ref) = ? AND type = ?", ref.lower(), typ):
+    if one(conn, "SELECT 1 FROM payments WHERE lower(ref) = ? AND type = ? AND id <> ?", ref.lower(), typ, skip_id or ""):
         raise ActionError(f"Reference {ref} is already recorded — duplicates are blocked.")
     sign = -1 if typ == "refund" else 1
+    return sign * received, sign * gst, sign * ad, sign * other, sign * eligible
+
+
+def insert_payment(conn, client, typ, dt, ref, received, gst, ad, other, note):
+    vals = payment_values(conn, typ, ref, received, gst, ad, other)
     conn.execute(
         """INSERT INTO payments(id, client_id, date, ref, type, received, gst, ad_spend, pass_through, eligible, note)
            VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-        (new_id("p"), client["id"], dt, ref, typ, sign * received, sign * gst, sign * ad, sign * other, sign * eligible, note),
+        (new_id("p"), client["id"], dt, ref, typ, *vals, note),
     )
-    return sign * eligible
+    return vals[-1]
 
 
 @action("payment.add")
@@ -484,6 +490,31 @@ def payment_import(conn, u, d):
         raise ActionError("Nothing imported. Check client names, dates (YYYY-MM-DD) and duplicate references.")
     audit(conn, who_label(u), "Payments imported", f"{ok} rows" + (f", {len(skipped)} skipped" if skipped else ""))
     return f"{ok} imported" + (f", {len(skipped)} skipped (unknown client, bad date or duplicate ref)" if skipped else ".")
+
+
+@action("payment.update")
+def payment_update(conn, u, d):
+    p = must(conn, "payments", d.get("id"), "Payment")
+    c = must(conn, "clients", d.get("clientId"), "Client")
+    typ = d.get("type") if d.get("type") in ("payment", "refund") else "payment"
+    dt = valid_date(d.get("date"), "Date received")
+    ref = s(d, "ref", "Reference", True, 40)
+    reason = s(d, "reason", "Reason for the change", True, 160)
+    if is_locked(conn, p["client_id"], month_of(p["date"])):
+        raise ActionError("That month is approved and locked. Record a refund or an adjustment instead.")
+    if is_locked(conn, c["id"], month_of(dt)):
+        raise ActionError(f"{month_of(dt)} is already approved for that client's affiliate — pick an open month.")
+    vals = payment_values(conn, typ, ref, num(d, "received", "Amount"), num(d, "gst", "GST"),
+                          num(d, "adSpend", "Ad spend"), num(d, "passThrough", "Pass-through"), skip_id=p["id"])
+    conn.execute(
+        """UPDATE payments SET client_id = ?, date = ?, ref = ?, type = ?, received = ?, gst = ?, ad_spend = ?,
+           pass_through = ?, eligible = ?, note = ? WHERE id = ?""",
+        (c["id"], dt, ref, typ, *vals, s(d, "note", maxlen=120), p["id"]),
+    )
+    old = one(conn, "SELECT name FROM clients WHERE id = ?", p["client_id"])
+    audit(conn, who_label(u), "Payment edited",
+          f"{old['name']} · {p['ref']} · {inr(p['eligible'])} → {c['name']} · {ref} · {inr(vals[-1])} — {reason}")
+    return "Payment updated."
 
 
 @action("payment.delete")

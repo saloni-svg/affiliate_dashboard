@@ -330,3 +330,31 @@ def test_admin_cannot_make_reset_link_for_self_and_partners_cannot_at_all(app):
     p = login(app, PARTNER, SAMPLE_PASSWORD)
     assert act(p, "admin.resetLink", {"userId": me}).status_code == 403
     assert act(p, "affiliate.resetLink", {"id": "a1"}).status_code == 403
+
+
+def test_payment_edit(app):
+    c = login(app, ADMIN[0], ADMIN[1])
+    s = c.get("/api/state").get_json()
+    cur = s["curMonth"]
+    r = act(c, "payment.add", {"clientId": "c1", "type": "payment", "date": cur + "-02", "ref": "EDIT-1",
+                               "received": 11800, "gst": 1800})
+    p = [x for x in r.get_json()["state"]["payments"] if x["ref"] == "EDIT-1"][0]
+    body = {"id": p["id"], "clientId": "c1", "type": "payment", "date": cur + "-03", "ref": "EDIT-2",
+            "received": 23600, "gst": 3600, "adSpend": 0, "passThrough": 0, "note": "fixed"}
+    assert act(c, "payment.update", body).status_code == 400              # reason required
+    r = act(c, "payment.update", {**body, "reason": "wrong amount"})
+    assert r.get_json()["ok"], r.get_json()
+    s = r.get_json()["state"]
+    p2 = [x for x in s["payments"] if x["id"] == p["id"]][0]
+    assert (p2["ref"], p2["date"], p2["eligible"], p2["note"]) == ("EDIT-2", cur + "-03", 20000, "fixed")
+    assert s["audit"][0]["action"] == "Payment edited"
+    # can't take another payment's reference
+    r = act(c, "payment.update", {**body, "ref": "DRZ-INV-2601", "reason": "x"})
+    assert r.status_code == 400 and "already recorded" in r.get_json()["error"]
+    # can't edit a payment in an approved month
+    last = s["months"][-2]
+    act(c, "statement.approveAll", {"month": last})
+    s = c.get("/api/state").get_json()
+    old = [x for x in s["payments"] if x["date"].startswith(last) and x["clientId"] == "c1"][0]
+    r = act(c, "payment.update", {**body, "id": old["id"], "ref": old["ref"], "date": old["date"], "reason": "x"})
+    assert r.status_code == 400 and "locked" in r.get_json()["error"]
